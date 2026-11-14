@@ -30,8 +30,9 @@ const int SCREEN_H = 64;
 // GPIO 21 can't be used: it is the OLED's SDA line.
 // Note: GPIO 0 is the BOOT button - don't hold it while powering on.
 const int PIN_BTN_OK   = 0;  // Menu: apply/click the selection | reading: play/pause
-const int PIN_BTN_UP   = 12; // Menu: move up                   | reading: nothing
-const int PIN_BTN_DOWN = 13; // Menu: move down                 | reading: nothing
+const int PIN_BTN_UP   = 26; // Menu: move up                   | reading: nothing
+const int PIN_BTN_DOWN = 25; // Menu: move down                 | reading: nothing
+const int PIN_BTN_BACK = 12; // Back to the previous screen (does nothing in the main menu)
 
 const unsigned long DEBOUNCE_MS = 30;
 
@@ -47,8 +48,9 @@ Button buttons[] = {
     {PIN_BTN_OK},
     {PIN_BTN_UP},
     {PIN_BTN_DOWN},
+    {PIN_BTN_BACK},
 };
-enum { BTN_OK, BTN_UP, BTN_DOWN };
+enum { BTN_OK, BTN_UP, BTN_DOWN, BTN_BACK };
 const int BUTTON_COUNT = sizeof(buttons) / sizeof(buttons[0]);
 
 // Non-blocking debounce. Each press fires justPressed exactly once.
@@ -73,44 +75,6 @@ void updateButtons() {
 
 bool pressed(int idx) { return buttons[idx].justPressed; }
 
-// --- PRESSED-PIN INDICATOR ---
-// Every usable GPIO is watched; any pin pulled to GND is shown at the top centre.
-// Excluded: 21/22 (OLED I2C), 6-11 (internal flash), 1/3 (USB serial),
-// 2 (on-board LED can pull it low and make it look always pressed),
-// 34-39 (input-only, no internal pull-up: they float and always look pressed).
-const int WATCH_PINS[] = {0, 4, 5, 12, 13, 14, 15, 16, 17, 18, 19, 23,
-                          25, 26, 27, 32, 33};
-const int WATCH_COUNT = sizeof(WATCH_PINS) / sizeof(WATCH_PINS[0]);
-bool watchPressed[WATCH_COUNT];       // Debounced state
-bool watchLastRaw[WATCH_COUNT];
-unsigned long watchLastChange[WATCH_COUNT];
-
-void setupWatchedPins() {
-    for (int i = 0; i < WATCH_COUNT; i++) {
-        int p = WATCH_PINS[i];
-        pinMode(p, INPUT_PULLUP);
-    }
-}
-
-// Returns true when any watched pin was pressed or released
-bool updateWatchedPins() {
-    bool stateChanged = false;
-    unsigned long now = millis();
-    for (int i = 0; i < WATCH_COUNT; i++) {
-        bool raw = digitalRead(WATCH_PINS[i]) == LOW;
-        if (raw != watchLastRaw[i]) {
-            watchLastRaw[i] = raw;
-            watchLastChange[i] = now;
-        }
-        if (raw != watchPressed[i] && now - watchLastChange[i] >= DEBOUNCE_MS) {
-            watchPressed[i] = raw;
-            stateChanged = true;
-            Serial.printf("GPIO %d %s\n", WATCH_PINS[i], raw ? "pressed" : "released");
-        }
-    }
-    return stateChanged;
-}
-
 // --- THEMES ---
 // Monochrome OLED: "Light" simply inverts the whole screen.
 const char* themeNames[] = {"Dark", "Light"};
@@ -121,11 +85,11 @@ int currentThemeIndex = 0;
 enum Lang { LANG_EN, LANG_FR, LANG_ES };
 Lang currentLang = LANG_EN;
 
-enum TextId { T_BOOKS, T_OPTIONS, T_THEME, T_LANG, T_MENU, T_LOADING, T_PAUSED, T_BACK, TEXT_COUNT };
+enum TextId { T_BOOKS, T_OPTIONS, T_THEME, T_LANG, T_MENU, T_LOADING, T_PAUSED, TEXT_COUNT };
 const char* texts[3][TEXT_COUNT] = {
-    {"Books",  "Options",  "Theme",  "Language", "MAIN MENU",      "Loading...",    "paused", "Back"},
-    {"Livres", "Options",  "Thème",  "Langue",   "MENU PRINCIPAL", "Chargement...", "pause",  "Retour"},
-    {"Libros", "Opciones", "Tema",   "Idioma",   "MENÚ PRINCIPAL", "Cargando...",   "pausa",  "Atrás"},
+    {"Books",  "Options",  "Theme",  "Language", "MAIN MENU",      "Loading...",    "paused"},
+    {"Livres", "Options",  "Thème",  "Langue",   "MENU PRINCIPAL", "Chargement...", "pause"},
+    {"Libros", "Opciones", "Tema",   "Idioma",   "MENÚ PRINCIPAL", "Cargando...",   "pausa"},
 };
 const char* langCodes[] = {"EN", "FR", "ES"};
 const char* txt(int id) { return texts[currentLang][id]; }
@@ -136,7 +100,7 @@ AppState currentState = STATE_MENU;
 
 int menuSelection = 0;
 const int menuMaxItems = 3;
-int optionsSelection = 0;   // 0 = theme, 1 = language, 2 = back
+int optionsSelection = 0;   // 0 = theme, 1 = language
 bool needRedraw = true;
 
 // --- HARDCODED SAMPLE BOOK ---
@@ -309,7 +273,6 @@ void setup() {
     for (int i = 0; i < BUTTON_COUNT; i++) {
         if (buttons[i].pin >= 0) pinMode(buttons[i].pin, INPUT_PULLUP);
     }
-    setupWatchedPins();
 
     Wire.begin(OLED_SDA, OLED_SCL);
     oled.setBusClock(400000);
@@ -326,7 +289,6 @@ void setup() {
 
 void loop() {
     updateButtons();
-    if (updateWatchedPins()) needRedraw = true;   // Refresh the pressed-pin indicator
     handleInput();
     if (currentState == STATE_READING) advanceReading();
 
@@ -342,7 +304,6 @@ void loop() {
             case STATE_OPTIONS:    drawOptions();   break;
             case STATE_READING:    drawReading();   break;
         }
-        drawPressedPins();              // Overlay, on every screen
         if (currentThemeIndex == 1) {   // Light theme: invert everything
             oled.setDrawColor(2);
             oled.drawBox(0, 0, SCREEN_W, SCREEN_H);
@@ -356,8 +317,10 @@ void loop() {
 
 // --- INPUT HANDLING ---
 // OK (0)    : menu: apply/click the selection | reading: play/pause
-// UP (12)   : menu: move up                   | reading: nothing (for now)
-// DOWN (13) : menu: move down                 | reading: nothing (for now)
+// UP (26)   : menu: move up                   | reading: nothing (for now)
+// DOWN (25) : menu: move down                 | reading: nothing (for now)
+// BACK (12) : previous screen (Books/Options -> main menu, reading -> Books list);
+//             does nothing in the main menu
 
 // Moves a list selection with UP/DOWN (wraps around). Returns true if it moved.
 bool moveSelection(int& sel, int count) {
@@ -390,27 +353,25 @@ void handleInput() {
             break;
 
         case STATE_BOOKS_LIST: {
-            // Entries: the .txt books, then the built-in sample, then "Back"
-            int entries = (int)bookFiles.size() + 2;
+            // Entries: the .txt books, then the built-in sample
+            int entries = (int)bookFiles.size() + 1;
             if (moveSelection(bookSelection, entries)) {
                 listMessage = "";
                 changed = true;
             }
             if (pressed(BTN_OK)) {
-                if (bookSelection == entries - 1) currentState = STATE_MENU;
-                else openSelectedBook();
+                openSelectedBook();
                 changed = true;
             }
             break;
         }
 
         case STATE_OPTIONS:
-            // Entries: Theme, Language, Back
-            if (moveSelection(optionsSelection, 3)) changed = true;
+            // Entries: Theme, Language
+            if (moveSelection(optionsSelection, 2)) changed = true;
             if (pressed(BTN_OK)) {
-                if (optionsSelection == 0)      currentThemeIndex = (currentThemeIndex + 1) % THEME_COUNT;
-                else if (optionsSelection == 1) currentLang = (Lang)((currentLang + 1) % 3);
-                else                            currentState = STATE_MENU;
+                if (optionsSelection == 0) currentThemeIndex = (currentThemeIndex + 1) % THEME_COUNT;
+                else                       currentLang = (Lang)((currentLang + 1) % 3);
                 changed = true;
             }
             break;
@@ -422,6 +383,17 @@ void handleInput() {
                 changed = true;
             }
             break;
+    }
+
+    // Back to the previous screen (the reading position is kept)
+    if (pressed(BTN_BACK) && currentState != STATE_MENU) {
+        if (currentState == STATE_READING) {
+            isPlaying = false;
+            currentState = STATE_BOOKS_LIST;
+        } else {
+            currentState = STATE_MENU;
+        }
+        changed = true;
     }
 
     if (changed) needRedraw = true;
@@ -530,32 +502,6 @@ void drawItem(int y, const char* text, bool selected) {
     oled.setDrawColor(1);
 }
 
-// Top-centre indicator listing every watched pin currently pulled to GND,
-// e.g. "PIN 18" or "PIN 18+33". Drawn as an inverted box so it stays readable
-// over whatever is underneath. Nothing is drawn when no pin is pressed.
-void drawPressedPins() {
-    char label[96] = "PIN ";
-    int count = 0;
-    for (int i = 0; i < WATCH_COUNT; i++) {
-        if (!watchPressed[i]) continue;
-        size_t len = strlen(label);
-        snprintf(label + len, sizeof(label) - len, count ? "+%d" : "%d", WATCH_PINS[i]);
-        count++;
-    }
-    if (count == 0) return;
-
-    oled.setFont(FONT_SMALL);
-    std::string shown = fitUTF8(label, SCREEN_W - 6);   // Many pins: cut with "~"
-    strncpy(label, shown.c_str(), sizeof(label) - 1);
-    int w = oled.getStrWidth(label) + 6;
-    int x = (SCREEN_W - w) / 2;
-    oled.setDrawColor(1);
-    oled.drawBox(x, 0, w, 11);
-    oled.setDrawColor(0);
-    oled.drawStr(x + 3, 9, label);
-    oled.setDrawColor(1);
-}
-
 void drawHeader(const char* title) {
     oled.setFont(FONT_SMALL);
     oled.drawUTF8(0, 8, title);
@@ -575,11 +521,10 @@ void drawMenu() {
 }
 
 void drawBooksList() {
-    int books = (int)bookFiles.size() + 1;  // + built-in sample
-    int total = books + 1;                  // + "Back" entry
+    int total = (int)bookFiles.size() + 1;  // + built-in sample
 
     char header[32];
-    snprintf(header, sizeof(header), "%s (%d)", txt(T_BOOKS), books);
+    snprintf(header, sizeof(header), "%s (%d)", txt(T_BOOKS), total);
     drawHeader(header);
 
     // Scrolling window of up to 4 entries around the selection
@@ -587,9 +532,7 @@ void drawBooksList() {
     int first = max(0, min(bookSelection - visible + 1, total - visible));
     first = max(0, min(first, bookSelection));
     for (int i = first; i < min(total, first + visible); i++) {
-        std::string name = (i < (int)bookFiles.size()) ? bookTitle(bookFiles[i])
-                         : (i < books) ? std::string("Sample (built-in)")
-                         : std::string("< ") + txt(T_BACK);
+        std::string name = (i < (int)bookFiles.size()) ? bookTitle(bookFiles[i]) : "Sample (built-in)";
         drawItem(23 + (i - first) * 11, name.c_str(), i == bookSelection);
     }
 
@@ -611,8 +554,6 @@ void drawOptions() {
     drawItem(25, line, optionsSelection == 0);
     snprintf(line, sizeof(line), "%s: %s", txt(T_LANG), langCodes[currentLang]);
     drawItem(38, line, optionsSelection == 1);
-    snprintf(line, sizeof(line), "< %s", txt(T_BACK));
-    drawItem(51, line, optionsSelection == 2);
 }
 
 void drawReading() {
