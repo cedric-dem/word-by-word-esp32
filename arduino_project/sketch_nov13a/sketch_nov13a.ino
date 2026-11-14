@@ -23,16 +23,21 @@ const int NB_PINS = sizeof(PINS_GPIO) / sizeof(PINS_GPIO[0]);
 int dernierBouton = 0;
 int boutonAffiche = -1; // force le premier affichage
 
-void afficher(const char* texte) {
+void afficher(const char* bouton) {
   oled.clearBuffer();
 
-  // Niveau de batterie en haut à gauche (valeur fixe pour l'instant)
+  // Petite police pour les infos en haut et en bas
   oled.setFont(u8g2_font_6x10_tr);
-  oled.drawStr(0, 8, "battery 42%"); // 8 = ligne de base de la police 6x10
+  // Niveau de batterie en haut à gauche (valeur fixe pour l'instant)
+  oled.drawStr(0, 8, "battery 42%");                         // 8 = ligne de base en haut
+  // Dernier bouton appuyé en bas à gauche
+  oled.drawStr(0, oled.getDisplayHeight() - 2, bouton);      // -2 = place pour les jambages
 
+  // Texte principal centré
+  const char* centre = "hello world";
   oled.setFont(u8g2_font_logisoso16_tr);
-  int x = (oled.getDisplayWidth() - oled.getStrWidth(texte)) / 2;
-  oled.drawStr(x, 40, texte); // 40 = ligne de base, texte centré verticalement
+  int x = (oled.getDisplayWidth() - oled.getStrWidth(centre)) / 2;
+  oled.drawStr(x, 40, centre); // 40 = ligne de base, texte centré verticalement
   oled.sendBuffer();
 }
 
