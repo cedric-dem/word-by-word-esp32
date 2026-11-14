@@ -40,4 +40,4 @@ pause/play
 #### software
 
 C++ code
-should be able to read either directly txt files, OR optimized custom format
+should be able to read either directly txt files, OR optimized custom format (wof, words optimization format)

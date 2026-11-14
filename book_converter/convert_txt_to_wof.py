@@ -6,7 +6,7 @@ from pathlib import Path
 
 SCRIPT_DIR = Path(os.path.dirname(os.path.abspath(__file__)))
 BOOKS_TXT_FOLDER = SCRIPT_DIR / "books_txt"
-BOOKS_DICT_FOLDER = SCRIPT_DIR / "books_custom_format"
+BOOKS_DICT_FOLDER = SCRIPT_DIR / "books_wof"
 NEW_PAGE_MARKER = "<New_Page>"
 
 # A word = a run of letters (accented letters included), optionally joined by an

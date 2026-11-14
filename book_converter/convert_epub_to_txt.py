@@ -6,7 +6,7 @@ import zipfile
 from pathlib import PurePosixPath
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-BOOKS_FOLDER = os.path.join(SCRIPT_DIR, "books")
+BOOKS_FOLDER = os.path.join(SCRIPT_DIR, "books_epub")
 BOOKS_TXT_FOLDER = os.path.join(SCRIPT_DIR, "books_txt")
 NEW_PAGE_MARKER = "<New_Page>"
 
