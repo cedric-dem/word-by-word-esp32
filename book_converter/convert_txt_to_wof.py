@@ -60,12 +60,12 @@ def to_short_ids(word_ids: dict[str, int]) -> dict[str, str]:
 
 
 def format_dictionary(dictionary: dict[str, int | str]) -> str:
-    """Write a dictionary without quotes: {night: 29, her: 2a}.
+    """Write a dictionary without quotes or spaces: {night:29,her:2a}.
 
     Safe because words only contain letters and apostrophes, and ids only letters and digits,
-    so they can never contain the ": " or ", " separators.
+    so they can never contain the ":" or "," separators.
     """
-    return "{" + ", ".join(f"{word}: {value}" for word, value in dictionary.items()) + "}"
+    return "{" + ",".join(f"{word}:{value}" for word, value in dictionary.items()) + "}"
 
 
 def encode_words(words: list[str], word_ids: dict[str, int]) -> str:
