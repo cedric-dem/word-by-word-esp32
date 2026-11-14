@@ -125,15 +125,30 @@ std::vector<std::string> sampleWords = {
     "Use", "the", "buttons", "to", "change", "speed,", "pause,", "or", "go", "back."
 };
 
-// --- TEXT FILE BOOKS (LittleFS) ---
+// --- BOOK FILES (LittleFS): .txt and .wof ---
 // Books are not loaded into RAM: an index pass stores the byte offset of every
 // CHUNK_WORDS-th word, and words are then read from the file one chunk at a time.
+//
+// .txt: plain UTF-8 text; "<New_Page>" lines mark chapters (see below).
+// .wof (Words Optimization Format, made by book_converter/convert_txt_to_wof.py):
+//   version 2 (current):
+//     wof_version = 2
+//     words = – de le un ...      dictionary: words separated by spaces, id = position (0, 1, 2...);
+//                                 words are exactly as in the .txt (capitals, punctuation)
+//     book = "nr hV | 2f ..."     every word as its base 62 id; "|" = start of a chapter
+//   version 1 (older files, still read):
+//     dictionary_short_ids = {le:0,de:1,...}   word:id, ids in order; lowercase, no punctuation
+//     book = "D6 f2 ..."                       no chapter markers
+//   Any other line is ignored.
 const int CHUNK_WORDS = 64;
 const size_t MAX_WORD_LEN = 48;     // Longer "words" are truncated
 const int MAX_BOOKS = 30;
 
+// Set to 1 to print, at boot, the first words of every book on the Serial Monitor
+#define SELFTEST_BOOKS 0
+
 bool fsReady = false;
-std::vector<std::string> bookFiles; // Full paths of .txt files found
+std::vector<std::string> bookFiles; // Full paths of the .txt / .wof files found
 int bookSelection = 0;              // Selected entry in the Books list
 int openedBookIdx = -2;             // Entry currently loaded (-2 = none)
 std::string listMessage = "";       // Error/status line on the Books screen
@@ -144,6 +159,16 @@ std::vector<uint32_t> chunkOffsets; // Byte offset of the first word of each chu
 int fileWordCount = 0;
 std::vector<std::string> chunkWords;
 int loadedChunk = -1;
+
+// .wof only. The dictionary stays in the file: dictBlockOffsets holds the byte
+// offset of every DICT_BLOCK-th entry (~6 KB for a 23 000-word dictionary,
+// instead of ~93 KB for one offset per word, which may not fit in one block of RAM).
+bool bookIsWof = false;
+int wofVersion = 0;                     // 1 = "dictionary_short_ids = {...}", 2 = "words = ..."
+File dictFile;                          // Second handle on the .wof, for dictionary lookups
+const int DICT_BLOCK = 16;
+std::vector<uint32_t> dictBlockOffsets;
+int dictWordCount = 0;
 
 // Chapters: book_converter writes "<New_Page>" on its own line at the start of
 // each chapter. The marker is never shown; chapterStarts holds the index of the
@@ -156,14 +181,25 @@ static inline bool isSeparator(char c) {
     return c == ' ' || c == '\n' || c == '\r' || c == '\t' || c == '\f' || c == '\v';
 }
 
-static bool endsWithTxt(const std::string& s) {
+// Case-insensitive check of a 4-character extension such as ".txt"
+static bool hasExtension(const std::string& s, const char* ext) {
     if (s.size() < 4) return false;
-    std::string ext = s.substr(s.size() - 4);
-    for (auto& ch : ext) ch = tolower(ch);
-    return ext == ".txt";
+    std::string e = s.substr(s.size() - 4);
+    for (auto& ch : e) ch = tolower(ch);
+    return e == ext;
+}
+static bool isWofPath(const std::string& s) { return hasExtension(s, ".wof"); }
+static bool isBookPath(const std::string& s) { return hasExtension(s, ".txt") || isWofPath(s); }
+
+// Base 62 digit value (0-9, a-z = 10-35, A-Z = 36-61), -1 if not a digit
+static int base62Value(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'z') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'Z') return c - 'A' + 36;
+    return -1;
 }
 
-// Find every .txt file in the root of the filesystem
+// Find every .txt / .wof file in the root of the filesystem
 void scanBooks() {
     bookFiles.clear();
     if (!fsReady) return;
@@ -173,26 +209,217 @@ void scanBooks() {
     while (f && (int)bookFiles.size() < MAX_BOOKS) {
         if (!f.isDirectory()) {
             std::string path = f.path();
-            if (endsWithTxt(path)) bookFiles.push_back(path);
+            if (isBookPath(path)) bookFiles.push_back(path);
         }
         f = root.openNextFile();
     }
 }
 
-// Opens a .txt file and builds the chunk index. Returns false if the file
-// can't be opened or contains no words.
+bool openTxtBook();
+bool openWofBook();
+
+// Opens a .txt or .wof file and builds the chunk index. Returns false if the
+// file can't be opened or contains no words.
 bool openBook(const std::string& path) {
     if (bookFile) bookFile.close();
+    if (dictFile) dictFile.close();
     chunkOffsets.clear();
     chunkWords.clear();
+    dictBlockOffsets.clear();
+    dictBlockOffsets.shrink_to_fit();
+    dictWordCount = 0;
     fileWordCount = 0;
     loadedChunk = -1;
+    chapterStarts.clear();
+    chapterStarts.push_back(0);
 
+    bookIsWof = isWofPath(path);
     bookFile = LittleFS.open(path.c_str(), "r");
     if (!bookFile) return false;
 
-    chapterStarts.clear();
-    chapterStarts.push_back(0);
+    bool ok = bookIsWof ? openWofBook() : openTxtBook();
+    Serial.printf("Opened %s: %d words, %d chapters", path.c_str(), fileWordCount, (int)chapterStarts.size());
+    if (bookIsWof) Serial.printf(", %d dictionary words", dictWordCount);
+    Serial.println();
+
+    if (!ok || fileWordCount == 0) {
+        bookFile.close();
+        if (dictFile) dictFile.close();
+        return false;
+    }
+    return true;
+}
+
+// .wof index pass: one read through the file.
+// - dictionary line: record the offset of every DICT_BLOCK-th entry
+// - book line: record the offset of every CHUNK_WORDS-th id, and where chapters start
+bool openWofBook() {
+    const std::string DICT_PREFIX  = "dictionary_short_ids = {";   // Version 1
+    const std::string WORDS_PREFIX = "words = ";                   // Version 2
+    const std::string BOOK_PREFIX  = "book = \"";
+    enum { LINE_START, SKIP_LINE, DICT_WORD, DICT_ID, WORDS_LIST, BOOK_IDS } state = LINE_START;
+    wofVersion = 0;
+
+    std::string prefix;        // Start of the current line, to recognise it
+    uint32_t entryStart = 0;   // Offset of the current dictionary entry
+    int entryId = 0;           // Id parsed from the current dictionary entry
+    bool idsInOrder = true;
+    bool inEntry = false;      // Inside a word on the "words = " line
+    bool inId = false;         // Inside an id on the book line
+
+    uint8_t buf[512];
+    uint32_t pos = 0;
+    int n;
+    while ((n = bookFile.read(buf, sizeof(buf))) > 0) {
+        for (int i = 0; i < n; i++, pos++) {
+            char c = (char)buf[i];
+            switch (state) {
+                case LINE_START:
+                    if (c == '\n') { prefix.clear(); break; }
+                    prefix += c;
+                    if (prefix == DICT_PREFIX) {
+                        wofVersion = 1;
+                        state = DICT_WORD;
+                        entryStart = pos + 1;
+                    } else if (prefix == WORDS_PREFIX) {
+                        wofVersion = 2;
+                        state = WORDS_LIST;
+                        inEntry = false;
+                    } else if (prefix == BOOK_PREFIX) {
+                        state = BOOK_IDS;
+                        inId = false;
+                    } else if (DICT_PREFIX.compare(0, prefix.size(), prefix) != 0 &&
+                               WORDS_PREFIX.compare(0, prefix.size(), prefix) != 0 &&
+                               BOOK_PREFIX.compare(0, prefix.size(), prefix) != 0) {
+                        state = SKIP_LINE;     // Some other line: ignore it
+                    }
+                    break;
+
+                case SKIP_LINE:
+                    if (c == '\n') { state = LINE_START; prefix.clear(); }
+                    break;
+
+                case DICT_WORD:            // Word part of "word:id"
+                    if (c == ':') { state = DICT_ID; entryId = 0; }
+                    else if (c == '}' || c == '\n') state = SKIP_LINE;   // Empty dictionary
+                    break;
+
+                case DICT_ID:              // Id part of "word:id"
+                    if (c == ',' || c == '}' || c == '\n') {
+                        // Entries are in id order, so entry k has id k
+                        if (entryId != dictWordCount) idsInOrder = false;
+                        if (dictWordCount % DICT_BLOCK == 0) dictBlockOffsets.push_back(entryStart);
+                        dictWordCount++;
+                        if (c == ',') { state = DICT_WORD; entryStart = pos + 1; }
+                        else state = (c == '\n') ? LINE_START : SKIP_LINE;
+                        if (c == '\n') prefix.clear();
+                    } else {
+                        int v = base62Value(c);
+                        if (v >= 0) entryId = entryId * 62 + v;
+                    }
+                    break;
+
+                case WORDS_LIST:           // Version 2: "word word word ..." until the end of the line
+                    if (c == '\n') {
+                        state = LINE_START;
+                        prefix.clear();
+                    } else if (c == ' ') {
+                        inEntry = false;
+                    } else if (!inEntry) {
+                        if (dictWordCount % DICT_BLOCK == 0) dictBlockOffsets.push_back(pos);
+                        dictWordCount++;
+                        inEntry = true;
+                    }
+                    break;
+
+                case BOOK_IDS:             // "id id | id ..." until the closing quote
+                    if (c == '"' || c == '\n') {
+                        state = (c == '\n') ? LINE_START : SKIP_LINE;
+                        if (c == '\n') prefix.clear();
+                    } else if (c == ' ') {
+                        inId = false;
+                    } else if (c == '|') {  // Version 2: a chapter starts at the next word
+                        inId = false;
+                        if (chapterStarts.back() != fileWordCount) chapterStarts.push_back(fileWordCount);
+                    } else if (!inId) {
+                        if (fileWordCount % CHUNK_WORDS == 0) chunkOffsets.push_back(pos);
+                        fileWordCount++;
+                        inId = true;
+                    }
+                    break;
+            }
+        }
+    }
+
+    // A marker after the last word doesn't start a real chapter
+    if (chapterStarts.size() > 1 && chapterStarts.back() >= fileWordCount) chapterStarts.pop_back();
+
+    Serial.printf("WOF version %d\n", wofVersion);
+    if (!idsInOrder) Serial.println("WOF warning: dictionary ids are not in order 0,1,2...");
+    if (dictWordCount == 0) return false;
+    dictFile = LittleFS.open(bookFile.path(), "r");
+    return (bool)dictFile;
+}
+
+// .wof: the word with this id, read from the dictionary in the file
+std::string wofWord(int id) {
+    if (id < 0 || id >= dictWordCount || !dictFile) return "?";
+    dictFile.seek(dictBlockOffsets[id / DICT_BLOCK]);
+    int skip = id % DICT_BLOCK;         // Entries to skip inside the block
+
+    // Version 1: "word:id,word:id"   Version 2: "word word word"
+    const char entrySep = (wofVersion == 2) ? ' ' : ',';
+
+    std::string w;
+    uint8_t buf[128];
+    int n;
+    while ((n = dictFile.read(buf, sizeof(buf))) > 0) {
+        for (int i = 0; i < n; i++) {
+            char c = (char)buf[i];
+            if (skip > 0) {
+                if (c == entrySep) skip--;
+                continue;
+            }
+            if (c == entrySep || c == '\n' || c == '\r') return w;
+            if (wofVersion != 2 && (c == ':' || c == '}')) return w;
+            if (w.size() < MAX_WORD_LEN) w += c;
+        }
+    }
+    return w;
+}
+
+// .wof: reads chunk `c` (CHUNK_WORDS ids) and turns the ids into words
+void loadWofChunk(int c) {
+    bookFile.seek(chunkOffsets[c]);
+    std::vector<int> ids;
+    ids.reserve(CHUNK_WORDS);
+
+    int id = 0;
+    bool inId = false;
+    bool done = false;
+    uint8_t buf[256];
+    int n;
+    while (!done && (int)ids.size() < CHUNK_WORDS && (n = bookFile.read(buf, sizeof(buf))) > 0) {
+        for (int i = 0; i < n && (int)ids.size() < CHUNK_WORDS; i++) {
+            char ch = (char)buf[i];
+            int v = base62Value(ch);
+            if (v >= 0) {
+                id = inId ? id * 62 + v : v;
+                inId = true;
+            } else {
+                if (inId) ids.push_back(id);
+                inId = false;
+                if (ch == '"' || ch == '\n') { done = true; break; }
+            }
+        }
+    }
+    if (inId && (int)ids.size() < CHUNK_WORDS) ids.push_back(id);
+
+    for (int wid : ids) chunkWords.push_back(wofWord(wid));
+}
+
+// .txt index pass: chapter markers are recorded and skipped, words are counted
+bool openTxtBook() {
 
     // Called at the end of each word: chapter markers are recorded and skipped,
     // real words are counted (and every CHUNK_WORDS-th one indexed)
@@ -227,12 +454,6 @@ bool openBook(const std::string& path) {
 
     // A marker after the last word doesn't start a real chapter
     if (chapterStarts.size() > 1 && chapterStarts.back() >= fileWordCount) chapterStarts.pop_back();
-
-    Serial.printf("Opened %s: %d words, %d chapters\n", path.c_str(), fileWordCount, (int)chapterStarts.size());
-    if (fileWordCount == 0) {
-        bookFile.close();
-        return false;
-    }
     return true;
 }
 
@@ -241,6 +462,7 @@ void loadChunk(int c) {
     chunkWords.clear();
     loadedChunk = c;
     if (c < 0 || c >= (int)chunkOffsets.size()) return;
+    if (bookIsWof) { loadWofChunk(c); return; }
     bookFile.seek(chunkOffsets[c]);
 
     std::string w;
@@ -306,13 +528,15 @@ static std::string latin1ToUTF8(const std::string& s) {
     return out;
 }
 
-// Display name: "/my_book.txt" -> "my_book"
+// Display name: "/my_book.txt" -> "my_book", "/my_book.wof" -> "my_book (wof)"
 std::string bookTitle(const std::string& path) {
     std::string name = path;
     size_t slash = name.find_last_of('/');
     if (slash != std::string::npos) name = name.substr(slash + 1);
-    if (endsWithTxt(name)) name = name.substr(0, name.size() - 4);
+    bool wof = isWofPath(name);
+    if (isBookPath(name)) name = name.substr(0, name.size() - 4);
     if (!isValidUTF8(name)) name = latin1ToUTF8(name);
+    if (wof) name += " (wof)";
     return name;
 }
 
@@ -374,6 +598,28 @@ void setup() {
     fsReady = LittleFS.begin(true);
     scanBooks();
     Serial.printf("LittleFS %s, %d book(s)\n", fsReady ? "ok" : "FAILED", (int)bookFiles.size());
+
+#if SELFTEST_BOOKS
+    // Open every book and print a few words from the start and from the middle
+    for (auto& path : bookFiles) {
+        unsigned long t0 = millis();
+        bool ok = openBook(path);
+        readingFromFile = ok;
+        Serial.printf("  indexed in %lu ms, free heap %u\n", millis() - t0, (unsigned)ESP.getFreeHeap());
+        if (!ok) continue;
+        int starts[] = {0, fileWordCount / 2};
+        for (int s : starts) {
+            unsigned long t1 = millis();
+            Serial.printf("  @%d:", s);
+            for (int i = s; i < min(fileWordCount, s + 15); i++) Serial.printf(" %s", getWord(i).c_str());
+            Serial.printf("   (%lu ms)\n", millis() - t1);
+        }
+    }
+    readingFromFile = false;
+    openedBookIdx = -2;
+    if (bookFile) bookFile.close();
+    if (dictFile) dictFile.close();
+#endif
 
     currentWordIndex = 0;
     isPlaying = false;

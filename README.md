@@ -43,7 +43,26 @@ list of ids.
 python book_converter/convert_txt_to_wof.py
 ```
 
-> The ESP32 sketch does not read `.wof` files yet; only `.txt` books are listed.
+A `.wof` file (version 2) has three lines:
+
+```
+wof_version = 2
+words = – de le un les la petit à je ne ! et Je : pas ...
+book = "nr hV lX nt xz lA 1 ne mx cV mW lf | 2f cm 3T ..."
+```
+
+- `words`: the dictionary, every distinct word separated by a space, most frequent first. A word's id is its
+  position (0 = first).
+- `book`: every word of the book as its base 62 id. `|` marks the start of a chapter (a `<New_Page>` in the `.txt`).
+- A word is exactly as in the `.txt` (anything between spaces, capitals and punctuation kept), so a `.wof` reads
+  the same as its `.txt`: same words, same punctuation pauses, same chapters.
+
+On the 28 books, a `.wof` is on average **67%** of the size of its `.txt` (58% for La bible, 90% for very short
+books, where the dictionary is a big part of the file).
+
+> Version 1 (older files) had `dictionary_short_ids = {le:0,de:1,...}` with lowercase words, no punctuation and no
+> chapters. The ESP32 still reads it, but those books have no capitals, no punctuation pauses and a single page.
+> Run the converter again to get version 2.
 
 ## arduino ide project
 
@@ -76,7 +95,7 @@ Each button goes between its GPIO and **GND** (the internal pull-ups are enabled
 | 15 | — | next chapter |
 | 18 | — | slower (−25 wpm) |
 | 19 | — | faster (+25 wpm) |
-| 13 | — | switch the bottom display: focus → speed → book progress → page progress |
+| 13 | — | switch the bottom display: focus → speed → book progress → page progress → total book progress → battery |
 
 ### software
 
@@ -85,7 +104,8 @@ C++ code (Arduino), one sketch: `final_project.ino`.
 #### screens
 
 - **Main menu**: Books, Options (title "MAIN MENU" in the yellow band at the bottom)
-- **Books**: every `.txt` file found in the flash, plus a built-in sample book
+- **Books**: every `.txt` and `.wof` file found in the flash (`.wof` books end with "(wof)"), plus a built-in
+  sample book
 - **Options**: theme (Dark / Light = inverted screen), language (EN / FR / ES)
 
 On these menu screens the choices are in the blue area and the page title is in the yellow band at the bottom.
@@ -100,6 +120,10 @@ On these menu screens the choices are in the blue area and the page title is in 
     `Page 27/125` written in negative on it. A page is one chapter of the epub (one `<New_Page>` marker).
   - **page progression**: a bar showing the current word out of the number of words in the current page, with
     the text `Page words : 2 734 / 12 745` written in negative on it
+  - **total book progression**: a bar showing the current word out of the number of words in the whole book, with
+    the text `Book words : 9 529 / 15 053` written in negative on it
+  - **battery**: a bar showing the battery level, with the text `Battery : 42%` written in negative on it. For now
+    `getBatteryPercentage()` is a mock that always returns 42.
 
 #### reading speed
 
@@ -109,9 +133,17 @@ On these menu screens the choices are in the blue area and the page title is in 
 
 #### books on the ESP32
 
-Books are `.txt` files (UTF-8, accents like é à ç are shown) stored in the ESP32's flash with LittleFS. They are never
-loaded fully in RAM: when a book is opened, the code indexes it (position of every 64th word and of every chapter),
-then reads the words from the file 64 at a time.
+Books are `.txt` or `.wof` files (UTF-8, accents like é à ç are shown) stored in the ESP32's flash with LittleFS.
+They are never loaded fully in RAM: when a book is opened, the code indexes it (position of every 64th word and of
+every chapter), then reads the words from the file 64 at a time.
+
+For a `.wof`, the dictionary also stays in the file: the code keeps the position of every 16th dictionary entry
+(about 12 KB of RAM for the biggest dictionary, La bible: 47 012 words) and reads each word from the file when
+needed. Measured on the board: Frankenstein (241 625 words, 34 954-word dictionary) is indexed in about 0.6 s, and
+each batch of 64 words takes up to ~130 ms to read.
+
+To check the decoding, set `#define SELFTEST_BOOKS 1` in the sketch: at boot it prints the first words of every
+book on the Serial Monitor.
 
 Reopening the book you were reading resumes where you left off (until the board restarts).
 
@@ -120,12 +152,12 @@ Space for books: **1.4 MB** (default partition scheme). Very large books (the Bi
 #### flashing
 
 1. **Sketch**: open `final_project.ino` in Arduino IDE 2 and click Upload.
-2. **Books**: copy the `.txt` files into `app__project/final_project/data/`, close the Serial Monitor, then
+2. **Books**: copy the `.txt` / `.wof` files into `app__project/final_project/data/`, close the Serial Monitor, then
    **Ctrl+Shift+P or F1 → "Upload LittleFS to Pico/ESP8266/ESP32"** (restart the IDE once after installing the plugin,
    otherwise the command doesn't appear).
 
 #### to do
 
-- read the optimized `.wof` format, not only `.txt`
+- real battery measurement in `getBatteryPercentage()` (mock returning 42 for now)
 - remember the reading position after a restart
 - for battery optimization : WiFi.mode(WIFI_OFF), btStop(), 80 MHz CPU
