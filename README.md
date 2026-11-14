@@ -9,11 +9,14 @@ Current hardware: **ideaspark ESP32** with its built-in **0.96" SSD1306 OLED** (
 word-by-word-esp32/
 ├── app__project/final_project/   Arduino sketch to flash on the ESP32
 │   ├── final_project.ino
-│   └── data/                     books (.txt) uploaded to the ESP32's flash (LittleFS)
-└── book_converter/               Python scripts: epub -> txt -> wof
+│   └── data/                     books (.txt / .wof) uploaded to the ESP32's flash (LittleFS)
+└── book_converter/               Python scripts: epub -> txt -> wof, and a debug overview
     ├── books_epub/
     ├── books_txt/
-    └── books_wof/
+    ├── books_wof/
+    ├── convert_epub_to_txt.py
+    ├── convert_txt_to_wof.py
+    └── debug_books.py
 ```
 
 ## book converter
@@ -63,7 +66,8 @@ books, where the dictionary is a big part of the file).
 
 `debug_books.py` prints a table with, for each book: the `.epub`, `.txt` and `.wof` file sizes, the number of words
 in the `.txt` and in the `.wof` (counted like the ESP32 does; a `!` flags a book where they differ) and the expected
-reading time at 300 wpm.
+reading time at 300 wpm. That time is a minimum: on the ESP32, long words and words followed by punctuation stay on
+screen longer.
 
 ```bash
 python book_converter/debug_books.py
@@ -109,20 +113,23 @@ C++ code (Arduino), one sketch: `final_project.ino`.
 #### screens
 
 - **Main menu**: Books, Options (title "MAIN MENU" in the yellow band at the bottom)
-- **Books**: every `.txt` and `.wof` file found in the flash (`.wof` books end with "(wof)"), plus a built-in
-  sample book
+- **Books**: every `.txt` and `.wof` file found in the flash (up to 30; `.wof` books end with "(wof)"), plus a
+  built-in sample book. 4 books are visible at a time and the list scrolls; an error such as "Can't read file/empty"
+  replaces the title in the yellow band
 - **Options**: theme (Dark / Light = inverted screen), language (EN / FR / ES)
 
 On these menu screens the choices are in the blue area and the page title is in the yellow band at the bottom.
 
-- **Reading**: the current word, centred in the blue area (smaller font for long words). The yellow band at the
+- **Reading**: the current word, centred in the blue area (smaller font for long words). There is no pause
+  indicator: when paused, the word simply stays on screen. The yellow band at the
   bottom depends on the display mode, switched with pin 13. Every bar's text is left-aligned, in the same narrow
   font (`u8g2_font_squeezed_r7_tr`) so the longest labels still fit:
   - **focus mode** (default): nothing
   - **speed indication**: a bar showing the reading speed (empty = 100 wpm, half = 300 wpm, full = 500 wpm),
     with the text `WPM : 300wpm` written in negative on it
   - **book progression**: a bar showing the current page out of the number of pages, with the text
-    `Page 27/125` written in negative on it. A page is one chapter of the epub (one `<New_Page>` marker).
+    `Page 27/125` written in negative on it. A page is one chapter of the epub (one `<New_Page>` marker in a
+    `.txt`, one `|` in a `.wof`); the built-in sample is a single page.
   - **page progression**: a bar showing the current word out of the number of words in the current page, with
     the text `Page words : 2 734 / 12 745` written in negative on it
   - **total book progression**: a bar showing the current word out of the number of words in the whole book, with
@@ -152,7 +159,9 @@ book on the Serial Monitor.
 
 Reopening the book you were reading resumes where you left off (until the board restarts).
 
-Space for books: **1.4 MB** (default partition scheme). Very large books (the Bible, Lord of the Rings…) won't fit.
+Space for books: **1.4 MB** (default partition scheme), for all the books in `data/` together. Use the `.wof`
+files when possible (about a third smaller). Very large books won't fit even as `.wof` (Lord of the Rings: 1.81 MB,
+La bible: 2.42 MB). `debug_books.py` shows every file's size.
 
 #### flashing
 
