@@ -128,4 +128,4 @@ Space for books: **1.4 MB** (default partition scheme). Very large books (the Bi
 
 - read the optimized `.wof` format, not only `.txt`
 - remember the reading position after a restart
-- progress bars for "page progression" (currents words, in the page), "words progression" (total number of words out of total nb of words in the book), "battery status", 
+- progress bars for "battery status", 

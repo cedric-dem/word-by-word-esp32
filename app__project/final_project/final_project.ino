@@ -37,7 +37,7 @@ const int PIN_BTN_PREV_CHAPTER = 14; // Reading: jump to the start of the previo
 const int PIN_BTN_NEXT_CHAPTER = 15; // Reading: jump to the start of the next chapter
 const int PIN_BTN_SLOWER = 18;       // Reading: decrease reading speed (-25 wpm)
 const int PIN_BTN_FASTER = 19;       // Reading: increase reading speed (+25 wpm)
-const int PIN_BTN_DISPLAY = 13;      // Reading: cycle the bottom display (focus / speed / book progress / page progress)
+const int PIN_BTN_DISPLAY = 13;      // Reading: cycle the bottom display (focus / speed / book progress / page words / book words)
 
 const unsigned long DEBOUNCE_MS = 30;
 
@@ -330,7 +330,8 @@ const int DISPLAY_FOCUS    = 0;  // Nothing
 const int DISPLAY_SPEED    = 1;  // Speed bar: MIN_WPM = empty, MAX_WPM = full
 const int DISPLAY_PROGRESS = 2;  // Book progress bar: current page / number of pages
 const int DISPLAY_PAGE_WORDS = 3; // Page progress bar: current word in the page / words in the page
-const int DISPLAY_MODE_COUNT = 4;
+const int DISPLAY_BOOK_WORDS = 4; // Book progress bar: current word in the book / words in the book
+const int DISPLAY_MODE_COUNT = 5;
 int displayMode = DISPLAY_FOCUS;
 
 // Index of the chapter ("page") the current word belongs to
@@ -406,7 +407,7 @@ void loop() {
 //             does nothing in the main menu
 // PREV CHAPTER (14) / NEXT CHAPTER (15) : reading only, jump to a chapter start
 // SLOWER (18) / FASTER (19) : reading only, speed -/+ 25 wpm (100 to 500 wpm)
-// DISPLAY (13) : reading only, bottom display: focus -> speed -> book progress -> page progress
+// DISPLAY (13) : reading only, bottom display: focus -> speed -> book progress -> page words -> book words
 
 // Moves a list selection with UP/DOWN (wraps around). Returns true if it moved.
 bool moveSelection(int& sel, int count) {
@@ -732,6 +733,13 @@ void drawReading() {
         formatThousands(pageWords, b, sizeof(b));
         snprintf(label, sizeof(label), "Page words : %s / %s", a, b);
         drawBarWithLabel((float)wordInPage / pageWords, label);
+    } else if (displayMode == DISPLAY_BOOK_WORDS) {
+        int wordInBook = currentWordIndex + 1;
+        char a[16], b[16];
+        formatThousands(wordInBook, a, sizeof(a));
+        formatThousands(total, b, sizeof(b));
+        snprintf(label, sizeof(label), "Book words : %s / %s", a, b);
+        drawBarWithLabel((float)wordInBook / total, label);
     } else if (displayMode == DISPLAY_SPEED) {
         int wpm = readingWPM;
         snprintf(label, sizeof(label), "WPM : %dwpm", wpm);
