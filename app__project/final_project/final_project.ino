@@ -238,12 +238,39 @@ std::string getWord(int i) {
     return idx < (int)chunkWords.size() ? chunkWords[idx] : "";
 }
 
+// True if the string is valid UTF-8
+static bool isValidUTF8(const std::string& s) {
+    size_t i = 0;
+    while (i < s.size()) {
+        uint8_t c = s[i];
+        int extra = (c < 0x80) ? 0 : ((c & 0xE0) == 0xC0) ? 1 : ((c & 0xF0) == 0xE0) ? 2 : ((c & 0xF8) == 0xF0) ? 3 : -1;
+        if (extra < 0 || i + extra >= s.size()) return false;   // Bad lead byte / cut short
+        for (int k = 1; k <= extra; k++) {
+            if (((uint8_t)s[i + k] & 0xC0) != 0x80) return false;
+        }
+        i += extra + 1;
+    }
+    return true;
+}
+
+// Converts a Latin-1 string (e.g. a file name written by a Windows tool,
+// where "é" is the single byte 0xE9) to UTF-8 so the display can draw it
+static std::string latin1ToUTF8(const std::string& s) {
+    std::string out;
+    for (uint8_t c : s) {
+        if (c < 0x80) out += (char)c;
+        else { out += (char)(0xC0 | (c >> 6)); out += (char)(0x80 | (c & 0x3F)); }
+    }
+    return out;
+}
+
 // Display name: "/my_book.txt" -> "my_book"
 std::string bookTitle(const std::string& path) {
     std::string name = path;
     size_t slash = name.find_last_of('/');
     if (slash != std::string::npos) name = name.substr(slash + 1);
     if (endsWithTxt(name)) name = name.substr(0, name.size() - 4);
+    if (!isValidUTF8(name)) name = latin1ToUTF8(name);
     return name;
 }
 
