@@ -59,6 +59,16 @@ book = "nr hV lX nt xz lA 1 ne mx cV mW lf | 2f cm 3T ..."
 On the 28 books, a `.wof` is on average **67%** of the size of its `.txt` (58% for La bible, 90% for very short
 books, where the dictionary is a big part of the file).
 
+### debug
+
+`debug_books.py` prints a table with, for each book: the `.epub`, `.txt` and `.wof` file sizes, the number of words
+in the `.txt` and in the `.wof` (counted like the ESP32 does; a `!` flags a book where they differ) and the expected
+reading time at 300 wpm.
+
+```bash
+python book_converter/debug_books.py
+```
+
 ## arduino ide project
 
 Project to flash on the ESP32: `app__project/final_project/final_project.ino`.
