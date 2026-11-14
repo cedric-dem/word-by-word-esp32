@@ -4,7 +4,7 @@ Each .wof file contains four lines:
     dictionary = {word: occurrence_count, ...}       most frequent words first
     dictionary_sorted = {word: word_id, ...}         id 0 = most frequent word
     dictionary_short_ids = {word: short_id, ...}     same ids as dictionary_sorted, written in base 62
-    book = "id id id ..."                            every word of the book, replaced by its id
+    book = "short_id short_id ..."                   every word of the book, replaced by its base 62 id
 """
 
 import json
@@ -69,8 +69,8 @@ def format_dictionary(dictionary: dict[str, int | str]) -> str:
 
 
 def encode_words(words: list[str], word_ids: dict[str, int]) -> str:
-    """Replace every word with its id, space-separated."""
-    return " ".join(str(word_ids[word]) for word in words)
+    """Replace every word with its base 62 id, space-separated."""
+    return " ".join(to_base62(word_ids[word]) for word in words)
 
 
 def write_wof_file(path: Path, word_counts: dict[str, int], word_ids: dict[str, int], encoded_text: str) -> None:
