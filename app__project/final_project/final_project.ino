@@ -599,66 +599,62 @@ void drawItem(int y, const char* text, bool selected) {
     oled.setDrawColor(1);
 }
 
-void drawHeader(const char* title) {
-    oled.setFont(FONT_SMALL);
-    oled.drawUTF8(0, 8, title);
-    oled.drawHLine(0, 11, SCREEN_W);
-}
-
 // --- RENDER SCREENS ---
 // The OLED is two-colour: a 16 px yellow band and a 48 px blue area. With the
 // screen rotated 180°, the yellow band is at the bottom (y = 48..63).
+// Menu screens: choices in the blue area, page title in the yellow band.
 const int YELLOW_TOP = SCREEN_H - 16;
+
+// Yellow band: a line, then the page title, centred
+void drawPageTitle(const char* title) {
+    oled.setFont(FONT_SMALL);
+    oled.drawHLine(0, YELLOW_TOP + 1, SCREEN_W);
+    std::string t = fitUTF8(title, SCREEN_W);
+    oled.drawUTF8((SCREEN_W - oled.getUTF8Width(t.c_str())) / 2, SCREEN_H - 3, t.c_str());
+}
 
 void drawMenu() {
     oled.setFont(FONT_SMALL);
-
-    // Blue area: the menu entries
     const char* items[] = {txt(T_BOOKS), txt(T_OPTIONS)};
     for (int i = 0; i < menuMaxItems; i++) {
         drawItem(13 + i * 15, items[i], i == menuSelection);
     }
-
-    // Yellow band: a line, then the menu title, centred
-    oled.drawHLine(0, YELLOW_TOP + 1, SCREEN_W);
-    const char* title = txt(T_MENU);
-    oled.drawUTF8((SCREEN_W - oled.getUTF8Width(title)) / 2, SCREEN_H - 3, title);
+    drawPageTitle(txt(T_MENU));
 }
 
 void drawBooksList() {
     int total = (int)bookFiles.size() + 1;  // + built-in sample
 
-    char header[32];
-    snprintf(header, sizeof(header), "%s (%d)", txt(T_BOOKS), total);
-    drawHeader(header);
-
-    // Scrolling window of up to 4 entries around the selection
+    // Blue area: scrolling window of up to 4 entries around the selection
+    oled.setFont(FONT_SMALL);
     const int visible = 4;
     int first = max(0, min(bookSelection - visible + 1, total - visible));
     first = max(0, min(first, bookSelection));
     for (int i = first; i < min(total, first + visible); i++) {
         std::string name = (i < (int)bookFiles.size()) ? bookTitle(bookFiles[i]) : "Sample (built-in)";
-        drawItem(23 + (i - first) * 11, name.c_str(), i == bookSelection);
+        drawItem(10 + (i - first) * 12, name.c_str(), i == bookSelection);
     }
 
-    // Status line at the very bottom (replaces the 4th entry if needed)
+    // Yellow band: page title, or an error/status message instead when there is one
     const char* msg = !fsReady ? "Storage not available" : listMessage.c_str();
     if (msg[0]) {
-        oled.setDrawColor(0);
-        oled.drawBox(0, 54, SCREEN_W, 10);
-        oled.setDrawColor(1);
-        oled.drawUTF8(0, 63, msg);
+        drawPageTitle(msg);
+    } else {
+        char title[32];
+        snprintf(title, sizeof(title), "%s (%d)", txt(T_BOOKS), total);
+        drawPageTitle(title);
     }
 }
 
 void drawOptions() {
-    drawHeader(txt(T_OPTIONS));
-
+    oled.setFont(FONT_SMALL);
     char line[40];
     snprintf(line, sizeof(line), "%s: %s", txt(T_THEME), themeNames[currentThemeIndex]);
-    drawItem(25, line, optionsSelection == 0);
+    drawItem(13, line, optionsSelection == 0);
     snprintf(line, sizeof(line), "%s: %s", txt(T_LANG), langCodes[currentLang]);
-    drawItem(38, line, optionsSelection == 1);
+    drawItem(28, line, optionsSelection == 1);
+
+    drawPageTitle(txt(T_OPTIONS));
 }
 
 void drawReading() {
