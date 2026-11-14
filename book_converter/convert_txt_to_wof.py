@@ -47,7 +47,7 @@ def main():
             dictionnary = count_words(words)
             dictionary_sorted = rank_words(dictionnary)
             encoded_book = encode_book(words, dictionary_sorted)
-            out_path = BOOKS_DICT_FOLDER / book.name
+            out_path = BOOKS_DICT_FOLDER / f"{book.stem}.wof"
             with open(out_path, "w", encoding="utf-8") as out_file:
                 out_file.write("dictionary = ")
                 out_file.write(json.dumps(dictionnary, ensure_ascii=False))
@@ -60,7 +60,7 @@ def main():
                 out_file.write("book = ")
                 out_file.write(json.dumps(encoded_book))
                 out_file.write("\n")
-            print(f"OK    {book.name} -> {len(dictionnary)} unique words")
+            print(f"OK    {book.name} -> {out_path.name} ({len(dictionnary)} unique words)")
         except Exception as error:
             print(f"ERROR {book.name}: {error}")
 
