@@ -1,70 +1,80 @@
+"""Convert the plain-text books in books_txt/ into .wof files (Words Optimization Format).
+
+Each .wof file contains three lines:
+    dictionary = {word: occurrence_count, ...}   most frequent words first
+    dictionary_sorted = {word: word_id, ...}     id 0 = most frequent word
+    book = "id id id ..."                        every word of the book, replaced by its id
+"""
+
 import json
-import os
 import re
 from collections import Counter
 from pathlib import Path
 
-SCRIPT_DIR = Path(os.path.dirname(os.path.abspath(__file__)))
-BOOKS_TXT_FOLDER = SCRIPT_DIR / "books_txt"
-BOOKS_DICT_FOLDER = SCRIPT_DIR / "books_wof"
-NEW_PAGE_MARKER = "<New_Page>"
+SCRIPT_DIR = Path(__file__).resolve().parent
+TXT_BOOKS_DIR = SCRIPT_DIR / "books_txt"
+WOF_BOOKS_DIR = SCRIPT_DIR / "books_wof"
+WOF_EXTENSION = ".wof"
+PAGE_BREAK_MARKER = "<New_Page>"
 
 # A word = a run of letters (accented letters included), optionally joined by an
 # apostrophe (don't, aujourd'hui). Digits, dots, commas, quotes, etc. are ignored.
-WORD_PATTERN = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*")
+WORD_REGEX = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*")
 
 
-def extract_words(text: str) -> list[str]:
-    text = text.replace(NEW_PAGE_MARKER, " ")
-    return [word.lower().replace("’", "'") for word in WORD_PATTERN.findall(text)]
+def split_into_words(text: str) -> list[str]:
+    """Return every word of the text, in reading order, lowercased, with curly apostrophes normalised."""
+    text = text.replace(PAGE_BREAK_MARKER, " ")
+    return [word.lower().replace("’", "'") for word in WORD_REGEX.findall(text)]
 
 
-def count_words(words: list[str]) -> dict[str, int]:
-    # most_common() -> sorted from most to least frequent
+def count_occurrences(words: list[str]) -> dict[str, int]:
+    """Map each distinct word to how many times it appears, most frequent first."""
     return dict(Counter(words).most_common())
 
 
-def encode_book(words: list[str], dictionary_sorted: dict[str, int]) -> str:
-    # Every word of the book, in order, replaced by its id in dictionary_sorted.
-    return " ".join(str(dictionary_sorted[word]) for word in words)
+def assign_word_ids(word_counts: dict[str, int]) -> dict[str, int]:
+    """Give each word a unique id: 0 for the most frequent, ties broken alphabetically."""
+    words_by_frequency = sorted(word_counts, key=lambda word: (-word_counts[word], word))
+    return {word: word_id for word_id, word in enumerate(words_by_frequency)}
 
 
-def rank_words(dictionnary: dict[str, int]) -> dict[str, int]:
-    # Sort by count descending, then alphabetically for equal counts,
-    # and replace each count by its unique rank (0, 1, 2, ...).
-    ordered = sorted(dictionnary.items(), key=lambda item: (-item[1], item[0]))
-    return {word: rank for rank, (word, _count) in enumerate(ordered)}
+def encode_words(words: list[str], word_ids: dict[str, int]) -> str:
+    """Replace every word with its id, space-separated."""
+    return " ".join(str(word_ids[word]) for word in words)
 
 
-def main():
-    BOOKS_DICT_FOLDER.mkdir(parents=True, exist_ok=True)
-    books = sorted(BOOKS_TXT_FOLDER.glob("*.txt"))
+def write_wof_file(path: Path, word_counts: dict[str, int], word_ids: dict[str, int], encoded_text: str) -> None:
+    with open(path, "w", encoding="utf-8") as wof_file:
+        wof_file.write(f"dictionary = {json.dumps(word_counts, ensure_ascii=False)}\n")
+        wof_file.write(f"dictionary_sorted = {json.dumps(word_ids, ensure_ascii=False)}\n")
+        wof_file.write(f"book = {json.dumps(encoded_text)}\n")
 
-    for book in books:
+
+def convert_book(txt_path: Path) -> Path:
+    """Convert one .txt book into a .wof file and return the path of the written file."""
+    words = split_into_words(txt_path.read_text(encoding="utf-8"))
+    word_counts = count_occurrences(words)
+    word_ids = assign_word_ids(word_counts)
+    encoded_text = encode_words(words, word_ids)
+
+    wof_path = WOF_BOOKS_DIR / f"{txt_path.stem}{WOF_EXTENSION}"
+    write_wof_file(wof_path, word_counts, word_ids, encoded_text)
+    print(f"OK    {txt_path.name} -> {wof_path.name} ({len(word_counts)} unique words)")
+    return wof_path
+
+
+def main() -> None:
+    WOF_BOOKS_DIR.mkdir(parents=True, exist_ok=True)
+    txt_books = sorted(TXT_BOOKS_DIR.glob("*.txt"))
+
+    for txt_path in txt_books:
         try:
-            text = book.read_text(encoding="utf-8")
-            words = extract_words(text)
-            dictionnary = count_words(words)
-            dictionary_sorted = rank_words(dictionnary)
-            encoded_book = encode_book(words, dictionary_sorted)
-            out_path = BOOKS_DICT_FOLDER / f"{book.stem}.wof"
-            with open(out_path, "w", encoding="utf-8") as out_file:
-                out_file.write("dictionary = ")
-                out_file.write(json.dumps(dictionnary, ensure_ascii=False))
-                out_file.write("\n")
-
-                out_file.write("dictionary_sorted = ")
-                out_file.write(json.dumps(dictionary_sorted, ensure_ascii=False))
-                out_file.write("\n")
-
-                out_file.write("book = ")
-                out_file.write(json.dumps(encoded_book))
-                out_file.write("\n")
-            print(f"OK    {book.name} -> {out_path.name} ({len(dictionnary)} unique words)")
+            convert_book(txt_path)
         except Exception as error:
-            print(f"ERROR {book.name}: {error}")
+            print(f"ERROR {txt_path.name}: {error}")
 
-    print(f"Done: {len(books)} book(s) processed, output in {BOOKS_DICT_FOLDER}")
+    print(f"Done: {len(txt_books)} book(s) processed, output in {WOF_BOOKS_DIR}")
 
 
 if __name__ == "__main__":
