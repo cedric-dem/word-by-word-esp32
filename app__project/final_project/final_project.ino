@@ -15,7 +15,7 @@
 // --- DISPLAY ---
 const int OLED_SDA = 21;
 const int OLED_SCL = 22;
-U8G2_SSD1306_128X64_NONAME_F_HW_I2C oled(U8G2_R0, /* reset=*/ U8X8_PIN_NONE);
+U8G2_SSD1306_128X64_NONAME_F_HW_I2C oled(U8G2_R2 /* 180° = upside down */, /* reset=*/ U8X8_PIN_NONE);
 const int SCREEN_W = 128;
 const int SCREEN_H = 64;
 
