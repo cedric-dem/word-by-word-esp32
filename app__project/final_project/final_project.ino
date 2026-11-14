@@ -24,6 +24,7 @@ const int SCREEN_H = 64;
 #define FONT_WORD_L u8g2_font_logisoso16_tf  // Reading word, normal size
 #define FONT_WORD_M u8g2_font_helvB10_tf     // Fallback for long words
 #define FONT_WORD_S u8g2_font_5x8_tf         // Fallback for very long words
+#define FONT_BAR_LABEL u8g2_font_squeezed_r7_tr  // Text on the reading screen's bottom bars
 
 // --- NAVIGATION BUTTONS ---
 // Wire each button between the pin and GND (internal pull-ups are enabled).
@@ -696,17 +697,14 @@ void drawBarWithLabel(float fraction, const char* label) {
     oled.drawFrame(0, barY, SCREEN_W, barH);
     oled.drawBox(0, barY, (int)(fraction * SCREEN_W + 0.5f), barH);
 
-    // Normal font, or smaller ones when the label is too wide for the bar
-    const uint8_t* fonts[] = {FONT_SMALL, u8g2_font_5x7_tf, u8g2_font_4x6_tf};
-    for (const uint8_t* f : fonts) {
-        oled.setFont(f);
-        if (oled.getUTF8Width(label) <= SCREEN_W - 4) break;
-    }
+    // One fixed font for every label, left-aligned. squeezed_r7 is 7 px tall but
+    // narrow: the longest label ("Book words : 888 888 / 888 888") is 104 px wide.
+    // ASCII only (_tr), which is all the labels use.
+    oled.setFont(FONT_BAR_LABEL);
     oled.setFontMode(1);                        // Transparent background
     oled.setDrawColor(2);                       // XOR = negative of the bar
-    int x = max(0, (SCREEN_W - oled.getUTF8Width(label)) / 2);
     int capH = oled.getAscent();
-    oled.drawUTF8(x, barY + (barH + capH) / 2, label);  // Vertically centred
+    oled.drawStr(3, barY + (barH + capH) / 2, label);  // Left, vertically centred
     oled.setDrawColor(1);
 }
 
@@ -758,7 +756,7 @@ void drawReading() {
     } else if (displayMode == DISPLAY_PROGRESS) {
         int pages = (int)chapterStarts.size();
         int page = currentChapter() + 1;
-        snprintf(label, sizeof(label), "Page %d/%d", page, pages);
+        snprintf(label, sizeof(label), "Page : %d/%d", page, pages);
         drawBarWithLabel((float)page / pages, label);
     }
 

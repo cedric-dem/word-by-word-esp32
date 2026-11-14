@@ -91,15 +91,15 @@ C++ code (Arduino), one sketch: `final_project.ino`.
 On these menu screens the choices are in the blue area and the page title is in the yellow band at the bottom.
 
 - **Reading**: the current word, centred in the blue area (smaller font for long words). The yellow band at the
-  bottom depends on the display mode, switched with pin 13:
+  bottom depends on the display mode, switched with pin 13. Every bar's text is left-aligned, in the same narrow
+  font (`u8g2_font_squeezed_r7_tr`) so the longest labels still fit:
   - **focus mode** (default): nothing
   - **speed indication**: a bar showing the reading speed (empty = 100 wpm, half = 300 wpm, full = 500 wpm),
     with the text `WPM : 300wpm` written in negative on it
   - **book progression**: a bar showing the current page out of the number of pages, with the text
     `Page 27/125` written in negative on it. A page is one chapter of the epub (one `<New_Page>` marker).
   - **page progression**: a bar showing the current word out of the number of words in the current page, with
-    the text `Page words : 2 734 / 12 745` written in negative on it (a smaller font is used when the text is too
-    wide for the screen)
+    the text `Page words : 2 734 / 12 745` written in negative on it
 
 #### reading speed
 
