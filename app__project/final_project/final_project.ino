@@ -131,14 +131,9 @@ std::vector<std::string> sampleWords = {
 //
 // .txt: plain UTF-8 text; "<New_Page>" lines mark chapters (see below).
 // .wof (Words Optimization Format, made by book_converter/convert_txt_to_wof.py):
-//   version 2 (current):
-//     wof_version = 2
-//     words = – de le un ...      dictionary: words separated by spaces, id = position (0, 1, 2...);
-//                                 words are exactly as in the .txt (capitals, punctuation)
-//     book = "nr hV | 2f ..."     every word as its base 62 id; "|" = start of a chapter
-//   version 1 (older files, still read):
-//     dictionary_short_ids = {le:0,de:1,...}   word:id, ids in order; lowercase, no punctuation
-//     book = "D6 f2 ..."                       no chapter markers
+//   words = – de le un ...      dictionary: words separated by spaces, id = position (0, 1, 2...);
+//                               words are exactly as in the .txt (capitals, punctuation)
+//   book = "nr hV | 2f ..."     every word as its base 62 id; "|" = start of a chapter
 //   Any other line is ignored.
 const int CHUNK_WORDS = 64;
 const size_t MAX_WORD_LEN = 48;     // Longer "words" are truncated
@@ -161,10 +156,9 @@ std::vector<std::string> chunkWords;
 int loadedChunk = -1;
 
 // .wof only. The dictionary stays in the file: dictBlockOffsets holds the byte
-// offset of every DICT_BLOCK-th entry (~6 KB for a 23 000-word dictionary,
-// instead of ~93 KB for one offset per word, which may not fit in one block of RAM).
+// offset of every DICT_BLOCK-th entry (~12 KB for a 47 000-word dictionary,
+// instead of ~190 KB for one offset per word, which wouldn't fit in one block of RAM).
 bool bookIsWof = false;
-int wofVersion = 0;                     // 1 = "dictionary_short_ids = {...}", 2 = "words = ..."
 File dictFile;                          // Second handle on the .wof, for dictionary lookups
 const int DICT_BLOCK = 16;
 std::vector<uint32_t> dictBlockOffsets;
@@ -251,19 +245,14 @@ bool openBook(const std::string& path) {
 }
 
 // .wof index pass: one read through the file.
-// - dictionary line: record the offset of every DICT_BLOCK-th entry
-// - book line: record the offset of every CHUNK_WORDS-th id, and where chapters start
+// - "words = " line: record the offset of every DICT_BLOCK-th dictionary word
+// - "book = " line: record the offset of every CHUNK_WORDS-th id, and where chapters start ("|")
 bool openWofBook() {
-    const std::string DICT_PREFIX  = "dictionary_short_ids = {";   // Version 1
-    const std::string WORDS_PREFIX = "words = ";                   // Version 2
+    const std::string WORDS_PREFIX = "words = ";
     const std::string BOOK_PREFIX  = "book = \"";
-    enum { LINE_START, SKIP_LINE, DICT_WORD, DICT_ID, WORDS_LIST, BOOK_IDS } state = LINE_START;
-    wofVersion = 0;
+    enum { LINE_START, SKIP_LINE, WORDS_LIST, BOOK_IDS } state = LINE_START;
 
     std::string prefix;        // Start of the current line, to recognise it
-    uint32_t entryStart = 0;   // Offset of the current dictionary entry
-    int entryId = 0;           // Id parsed from the current dictionary entry
-    bool idsInOrder = true;
     bool inEntry = false;      // Inside a word on the "words = " line
     bool inId = false;         // Inside an id on the book line
 
@@ -277,19 +266,13 @@ bool openWofBook() {
                 case LINE_START:
                     if (c == '\n') { prefix.clear(); break; }
                     prefix += c;
-                    if (prefix == DICT_PREFIX) {
-                        wofVersion = 1;
-                        state = DICT_WORD;
-                        entryStart = pos + 1;
-                    } else if (prefix == WORDS_PREFIX) {
-                        wofVersion = 2;
+                    if (prefix == WORDS_PREFIX) {
                         state = WORDS_LIST;
                         inEntry = false;
                     } else if (prefix == BOOK_PREFIX) {
                         state = BOOK_IDS;
                         inId = false;
-                    } else if (DICT_PREFIX.compare(0, prefix.size(), prefix) != 0 &&
-                               WORDS_PREFIX.compare(0, prefix.size(), prefix) != 0 &&
+                    } else if (WORDS_PREFIX.compare(0, prefix.size(), prefix) != 0 &&
                                BOOK_PREFIX.compare(0, prefix.size(), prefix) != 0) {
                         state = SKIP_LINE;     // Some other line: ignore it
                     }
@@ -299,27 +282,7 @@ bool openWofBook() {
                     if (c == '\n') { state = LINE_START; prefix.clear(); }
                     break;
 
-                case DICT_WORD:            // Word part of "word:id"
-                    if (c == ':') { state = DICT_ID; entryId = 0; }
-                    else if (c == '}' || c == '\n') state = SKIP_LINE;   // Empty dictionary
-                    break;
-
-                case DICT_ID:              // Id part of "word:id"
-                    if (c == ',' || c == '}' || c == '\n') {
-                        // Entries are in id order, so entry k has id k
-                        if (entryId != dictWordCount) idsInOrder = false;
-                        if (dictWordCount % DICT_BLOCK == 0) dictBlockOffsets.push_back(entryStart);
-                        dictWordCount++;
-                        if (c == ',') { state = DICT_WORD; entryStart = pos + 1; }
-                        else state = (c == '\n') ? LINE_START : SKIP_LINE;
-                        if (c == '\n') prefix.clear();
-                    } else {
-                        int v = base62Value(c);
-                        if (v >= 0) entryId = entryId * 62 + v;
-                    }
-                    break;
-
-                case WORDS_LIST:           // Version 2: "word word word ..." until the end of the line
+                case WORDS_LIST:           // "word word word ..." until the end of the line
                     if (c == '\n') {
                         state = LINE_START;
                         prefix.clear();
@@ -338,7 +301,7 @@ bool openWofBook() {
                         if (c == '\n') prefix.clear();
                     } else if (c == ' ') {
                         inId = false;
-                    } else if (c == '|') {  // Version 2: a chapter starts at the next word
+                    } else if (c == '|') {  // A chapter starts at the next word
                         inId = false;
                         if (chapterStarts.back() != fileWordCount) chapterStarts.push_back(fileWordCount);
                     } else if (!inId) {
@@ -354,21 +317,16 @@ bool openWofBook() {
     // A marker after the last word doesn't start a real chapter
     if (chapterStarts.size() > 1 && chapterStarts.back() >= fileWordCount) chapterStarts.pop_back();
 
-    Serial.printf("WOF version %d\n", wofVersion);
-    if (!idsInOrder) Serial.println("WOF warning: dictionary ids are not in order 0,1,2...");
     if (dictWordCount == 0) return false;
     dictFile = LittleFS.open(bookFile.path(), "r");
     return (bool)dictFile;
 }
 
-// .wof: the word with this id, read from the dictionary in the file
+// .wof: the word with this id, read from the dictionary ("words = " line) in the file
 std::string wofWord(int id) {
     if (id < 0 || id >= dictWordCount || !dictFile) return "?";
     dictFile.seek(dictBlockOffsets[id / DICT_BLOCK]);
-    int skip = id % DICT_BLOCK;         // Entries to skip inside the block
-
-    // Version 1: "word:id,word:id"   Version 2: "word word word"
-    const char entrySep = (wofVersion == 2) ? ' ' : ',';
+    int skip = id % DICT_BLOCK;         // Words to skip inside the block
 
     std::string w;
     uint8_t buf[128];
@@ -377,11 +335,10 @@ std::string wofWord(int id) {
         for (int i = 0; i < n; i++) {
             char c = (char)buf[i];
             if (skip > 0) {
-                if (c == entrySep) skip--;
+                if (c == ' ') skip--;
                 continue;
             }
-            if (c == entrySep || c == '\n' || c == '\r') return w;
-            if (wofVersion != 2 && (c == ':' || c == '}')) return w;
+            if (c == ' ' || c == '\n' || c == '\r') return w;
             if (w.size() < MAX_WORD_LEN) w += c;
         }
     }

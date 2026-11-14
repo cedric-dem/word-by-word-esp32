@@ -43,10 +43,9 @@ list of ids.
 python book_converter/convert_txt_to_wof.py
 ```
 
-A `.wof` file (version 2) has three lines:
+A `.wof` file has two lines:
 
 ```
-wof_version = 2
 words = – de le un les la petit à je ne ! et Je : pas ...
 book = "nr hV lX nt xz lA 1 ne mx cV mW lf | 2f cm 3T ..."
 ```
@@ -59,10 +58,6 @@ book = "nr hV lX nt xz lA 1 ne mx cV mW lf | 2f cm 3T ..."
 
 On the 28 books, a `.wof` is on average **67%** of the size of its `.txt` (58% for La bible, 90% for very short
 books, where the dictionary is a big part of the file).
-
-> Version 1 (older files) had `dictionary_short_ids = {le:0,de:1,...}` with lowercase words, no punctuation and no
-> chapters. The ESP32 still reads it, but those books have no capitals, no punctuation pauses and a single page.
-> Run the converter again to get version 2.
 
 ## arduino ide project
 

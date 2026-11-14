@@ -1,10 +1,9 @@
-"""Convert the plain-text books in books_txt/ into .wof files (Words Optimization Format), version 2.
+"""Convert the plain-text books in books_txt/ into .wof files (Words Optimization Format).
 
 A word is a run of non-whitespace characters, exactly as in the .txt (capitals and punctuation are kept:
 "Prince," and "prince" are two different words), which is also how the ESP32 reader splits a .txt.
 
-Each .wof file contains three lines:
-    wof_version = 2
+Each .wof file contains two lines:
     words = le de je il , ...           the dictionary: every distinct word, separated by spaces,
                                         most frequent first; a word's id is its position (0 = first)
     book = "D6 f2 | p2 Db ..."          every word of the book as its base 62 id, separated by spaces;
@@ -12,9 +11,6 @@ Each .wof file contains three lines:
 
 Words never contain whitespace, so a space is a safe separator in the dictionary, and ids only use
 base 62 digits (0-9, a-z, A-Z), so "|" can never be mistaken for an id.
-
-Version 1 (older files) had "dictionary_short_ids = {word:id,...}", lowercase words without punctuation
-and no chapters. The ESP32 reader still opens it.
 """
 
 import json
@@ -25,7 +21,6 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 TXT_BOOKS_DIR = SCRIPT_DIR / "books_txt"
 WOF_BOOKS_DIR = SCRIPT_DIR / "books_wof"
 WOF_EXTENSION = ".wof"
-WOF_VERSION = 2
 PAGE_BREAK_MARKER = "<New_Page>"   # Written by convert_epub_to_txt.py at the start of each chapter
 CHAPTER_TOKEN = "|"                # Same marker in the book line of a .wof
 
@@ -69,7 +64,6 @@ def encode_tokens(tokens: list[str | None], word_ids: dict[str, int]) -> str:
 def write_wof_file(path: Path, word_ids: dict[str, int], encoded_text: str) -> None:
     words_in_id_order = sorted(word_ids, key=word_ids.get)
     with open(path, "w", encoding="utf-8", newline="\n") as wof_file:
-        wof_file.write(f"wof_version = {WOF_VERSION}\n")
         wof_file.write(f"words = {' '.join(words_in_id_order)}\n")
         wof_file.write(f"book = {json.dumps(encoded_text)}\n")
 
