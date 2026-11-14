@@ -1,1 +1,36 @@
 # word-by-word-esp32
+
+goal is to make a word by word reader, using esp32 (lilygo t display ? not sure for now)
+
+## book converter
+
+convert epub file to text files, then to "optimized" text files (words are given an id, to avoid redundant data, as
+esp32 usually have 4 Mo of rom)
+
+## arduino ide project
+
+project to flash on the esp-32
+
+### physical
+
+#### buttons :
+
+hide / switch layout
+back/main menu
+
+prev chapter
+next chapter
+
+faster
+slower
+
++10 w
+-10w
+
+pause/play
+
+#### screen
+
+#### software
+
+C++ code
