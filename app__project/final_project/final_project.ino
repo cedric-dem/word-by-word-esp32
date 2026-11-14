@@ -54,8 +54,10 @@ Button buttons[] = {
 enum { BTN_NEXT, BTN_SELECT, BTN_BACK };
 const int BUTTON_COUNT = sizeof(buttons) / sizeof(buttons[0]);
 
-// Non-blocking debounce, sets click/hold events for this loop iteration
-void updateButtons() {
+// Non-blocking debounce, sets click/hold events for this loop iteration.
+// Returns true when any button was pressed or released (to refresh the indicator).
+bool updateButtons() {
+    bool stateChanged = false;
     unsigned long now = millis();
     for (int i = 0; i < BUTTON_COUNT; i++) {
         Button& b = buttons[i];
@@ -69,6 +71,7 @@ void updateButtons() {
         }
         if (raw != b.pressed && now - b.lastChange >= DEBOUNCE_MS) {
             b.pressed = raw;
+            stateChanged = true;
             if (raw) {
                 b.pressStart = now;
                 b.longFired = false;
@@ -81,10 +84,49 @@ void updateButtons() {
             b.hold = true;
         }
     }
+    return stateChanged;
 }
 
 // Click, or hold (for screens where a long press has no special meaning)
 bool anyPress(int idx) { return buttons[idx].click || buttons[idx].hold; }
+
+// --- PRESSED-PIN INDICATOR ---
+// Every usable GPIO is watched; any pin pulled to GND is shown at the top centre.
+// Excluded: 21/22 (OLED I2C), 6-11 (internal flash), 1/3 (USB serial),
+// 2 (on-board LED can pull it low and make it look always pressed),
+// 34-39 (input-only, no internal pull-up: they float and always look pressed).
+const int WATCH_PINS[] = {0, 4, 5, 12, 13, 14, 15, 16, 17, 18, 19, 23,
+                          25, 26, 27, 32, 33};
+const int WATCH_COUNT = sizeof(WATCH_PINS) / sizeof(WATCH_PINS[0]);
+bool watchPressed[WATCH_COUNT];       // Debounced state
+bool watchLastRaw[WATCH_COUNT];
+unsigned long watchLastChange[WATCH_COUNT];
+
+void setupWatchedPins() {
+    for (int i = 0; i < WATCH_COUNT; i++) {
+        int p = WATCH_PINS[i];
+        pinMode(p, INPUT_PULLUP);
+    }
+}
+
+// Returns true when any watched pin was pressed or released
+bool updateWatchedPins() {
+    bool stateChanged = false;
+    unsigned long now = millis();
+    for (int i = 0; i < WATCH_COUNT; i++) {
+        bool raw = digitalRead(WATCH_PINS[i]) == LOW;
+        if (raw != watchLastRaw[i]) {
+            watchLastRaw[i] = raw;
+            watchLastChange[i] = now;
+        }
+        if (raw != watchPressed[i] && now - watchLastChange[i] >= DEBOUNCE_MS) {
+            watchPressed[i] = raw;
+            stateChanged = true;
+            Serial.printf("GPIO %d %s\n", WATCH_PINS[i], raw ? "pressed" : "released");
+        }
+    }
+    return stateChanged;
+}
 
 // --- THEMES ---
 // Monochrome OLED: "Light" simply inverts the whole screen.
@@ -284,6 +326,7 @@ void setup() {
     for (int i = 0; i < BUTTON_COUNT; i++) {
         if (buttons[i].pin >= 0) pinMode(buttons[i].pin, INPUT_PULLUP);
     }
+    setupWatchedPins();
 
     Wire.begin(OLED_SDA, OLED_SCL);
     oled.setBusClock(400000);
@@ -300,6 +343,7 @@ void setup() {
 
 void loop() {
     updateButtons();
+    if (updateWatchedPins()) needRedraw = true;   // Refresh the pressed-pin indicator
     handleInput();
     if (currentState == STATE_READING) advanceReading();
 
@@ -315,6 +359,7 @@ void loop() {
             case STATE_OPTIONS:    drawOptions();   break;
             case STATE_READING:    drawReading();   break;
         }
+        drawPressedPins();              // Overlay, on every screen
         if (currentThemeIndex == 1) {   // Light theme: invert everything
             oled.setDrawColor(2);
             oled.drawBox(0, 0, SCREEN_W, SCREEN_H);
@@ -516,6 +561,32 @@ void drawItem(int y, const char* text, bool selected) {
     }
     std::string t = fitUTF8(text, SCREEN_W - 6);
     oled.drawUTF8(3, y, t.c_str());
+    oled.setDrawColor(1);
+}
+
+// Top-centre indicator listing every watched pin currently pulled to GND,
+// e.g. "PIN 18" or "PIN 18+33". Drawn as an inverted box so it stays readable
+// over whatever is underneath. Nothing is drawn when no pin is pressed.
+void drawPressedPins() {
+    char label[96] = "PIN ";
+    int count = 0;
+    for (int i = 0; i < WATCH_COUNT; i++) {
+        if (!watchPressed[i]) continue;
+        size_t len = strlen(label);
+        snprintf(label + len, sizeof(label) - len, count ? "+%d" : "%d", WATCH_PINS[i]);
+        count++;
+    }
+    if (count == 0) return;
+
+    oled.setFont(FONT_SMALL);
+    std::string shown = fitUTF8(label, SCREEN_W - 6);   // Many pins: cut with "~"
+    strncpy(label, shown.c_str(), sizeof(label) - 1);
+    int w = oled.getStrWidth(label) + 6;
+    int x = (SCREEN_W - w) / 2;
+    oled.setDrawColor(1);
+    oled.drawBox(x, 0, w, 11);
+    oled.setDrawColor(0);
+    oled.drawStr(x + 3, 9, label);
     oled.setDrawColor(1);
 }
 
