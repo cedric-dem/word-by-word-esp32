@@ -33,6 +33,8 @@ const int PIN_BTN_OK   = 0;  // Menu: apply/click the selection | reading: play/
 const int PIN_BTN_UP   = 26; // Menu: move up                   | reading: nothing
 const int PIN_BTN_DOWN = 25; // Menu: move down                 | reading: nothing
 const int PIN_BTN_BACK = 12; // Back to the previous screen (does nothing in the main menu)
+const int PIN_BTN_PREV_CHAPTER = 14; // Reading: jump to the start of the previous chapter
+const int PIN_BTN_NEXT_CHAPTER = 15; // Reading: jump to the start of the next chapter
 
 const unsigned long DEBOUNCE_MS = 30;
 
@@ -49,8 +51,10 @@ Button buttons[] = {
     {PIN_BTN_UP},
     {PIN_BTN_DOWN},
     {PIN_BTN_BACK},
+    {PIN_BTN_PREV_CHAPTER},
+    {PIN_BTN_NEXT_CHAPTER},
 };
-enum { BTN_OK, BTN_UP, BTN_DOWN, BTN_BACK };
+enum { BTN_OK, BTN_UP, BTN_DOWN, BTN_BACK, BTN_PREV_CHAPTER, BTN_NEXT_CHAPTER };
 const int BUTTON_COUNT = sizeof(buttons) / sizeof(buttons[0]);
 
 // Non-blocking debounce. Each press fires justPressed exactly once.
@@ -134,6 +138,13 @@ int fileWordCount = 0;
 std::vector<std::string> chunkWords;
 int loadedChunk = -1;
 
+// Chapters: book_converter writes "<New_Page>" on its own line at the start of
+// each chapter. The marker is never shown; chapterStarts holds the index of the
+// first word of every chapter (always starts with 0).
+const char* CHAPTER_MARKER = "<New_Page>";
+const size_t CHAPTER_MARKER_LEN = 10;
+std::vector<int> chapterStarts = {0};
+
 static inline bool isSeparator(char c) {
     return c == ' ' || c == '\n' || c == '\r' || c == '\t' || c == '\f' || c == '\v';
 }
@@ -173,6 +184,23 @@ bool openBook(const std::string& path) {
     bookFile = LittleFS.open(path.c_str(), "r");
     if (!bookFile) return false;
 
+    chapterStarts.clear();
+    chapterStarts.push_back(0);
+
+    // Called at the end of each word: chapter markers are recorded and skipped,
+    // real words are counted (and every CHUNK_WORDS-th one indexed)
+    std::string word;          // Only the first few bytes are kept (enough to spot the marker)
+    uint32_t wordStart = 0;
+    auto endWord = [&]() {
+        if (word == CHAPTER_MARKER) {
+            if (chapterStarts.back() != fileWordCount) chapterStarts.push_back(fileWordCount);
+        } else {
+            if (fileWordCount % CHUNK_WORDS == 0) chunkOffsets.push_back(wordStart);
+            fileWordCount++;
+        }
+        word.clear();
+    };
+
     uint8_t buf[512];
     uint32_t pos = 0;
     bool inWord = false;
@@ -180,14 +208,20 @@ bool openBook(const std::string& path) {
     while ((n = bookFile.read(buf, sizeof(buf))) > 0) {
         for (int i = 0; i < n; i++, pos++) {
             if (isSeparator(buf[i])) {
+                if (inWord) endWord();
                 inWord = false;
-            } else if (!inWord) {
-                if (fileWordCount % CHUNK_WORDS == 0) chunkOffsets.push_back(pos);
-                fileWordCount++;
-                inWord = true;
+            } else {
+                if (!inWord) { wordStart = pos; inWord = true; }
+                if (word.size() <= CHAPTER_MARKER_LEN) word += (char)buf[i];
             }
         }
     }
+    if (inWord) endWord();
+
+    // A marker after the last word doesn't start a real chapter
+    if (chapterStarts.size() > 1 && chapterStarts.back() >= fileWordCount) chapterStarts.pop_back();
+
+    Serial.printf("Opened %s: %d words, %d chapters\n", path.c_str(), fileWordCount, (int)chapterStarts.size());
     if (fileWordCount == 0) {
         bookFile.close();
         return false;
@@ -209,13 +243,14 @@ void loadChunk(int c) {
         for (int i = 0; i < n && (int)chunkWords.size() < CHUNK_WORDS; i++) {
             char ch = (char)buf[i];
             if (isSeparator(ch)) {
-                if (!w.empty()) { chunkWords.push_back(w); w.clear(); }
+                if (!w.empty() && w != CHAPTER_MARKER) chunkWords.push_back(w);
+                w.clear();
             } else if (w.size() < MAX_WORD_LEN) {
                 w += ch;
             }
         }
     }
-    if (!w.empty() && (int)chunkWords.size() < CHUNK_WORDS) chunkWords.push_back(w);
+    if (!w.empty() && w != CHAPTER_MARKER && (int)chunkWords.size() < CHUNK_WORDS) chunkWords.push_back(w);
 
     // Strip a UTF-8 byte order mark from the very first word
     if (c == 0 && !chunkWords.empty() && chunkWords[0].compare(0, 3, "\xEF\xBB\xBF") == 0) {
@@ -348,6 +383,7 @@ void loop() {
 // DOWN (25) : menu: move down                 | reading: nothing (for now)
 // BACK (12) : previous screen (Books/Options -> main menu, reading -> Books list);
 //             does nothing in the main menu
+// PREV CHAPTER (14) / NEXT CHAPTER (15) : reading only, jump to a chapter start
 
 // Moves a list selection with UP/DOWN (wraps around). Returns true if it moved.
 bool moveSelection(int& sel, int count) {
@@ -409,6 +445,18 @@ void handleInput() {
                 lastWordTime = millis();
                 changed = true;
             }
+            if (pressed(BTN_PREV_CHAPTER) || pressed(BTN_NEXT_CHAPTER)) {
+                // Chapter the current word belongs to
+                int c = 0;
+                while (c + 1 < (int)chapterStarts.size() && chapterStarts[c + 1] <= currentWordIndex) c++;
+                if (pressed(BTN_NEXT_CHAPTER)) {
+                    if (c + 1 < (int)chapterStarts.size()) currentWordIndex = chapterStarts[c + 1];
+                } else {
+                    currentWordIndex = chapterStarts[max(0, c - 1)];
+                }
+                lastWordTime = millis();
+                changed = true;
+            }
             break;
     }
 
@@ -435,6 +483,7 @@ void openSelectedBook() {
         if (isSample) {
             if (bookFile) bookFile.close();
             readingFromFile = false;
+            chapterStarts = {0};    // The sample is a single chapter
         } else {
             // Indexing a large file takes a moment, so say so
             oled.clearBuffer();
