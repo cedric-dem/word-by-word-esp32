@@ -30,8 +30,8 @@ const int SCREEN_H = 64;
 // GPIO 21 can't be used: it is the OLED's SDA line.
 // Note: GPIO 0 is the BOOT button - don't hold it while powering on.
 const int PIN_BTN_OK   = 0;  // Menu: apply/click the selection | reading: play/pause
-const int PIN_BTN_UP   = 26; // Menu: move up                   | reading: nothing
-const int PIN_BTN_DOWN = 25; // Menu: move down                 | reading: nothing
+const int PIN_BTN_UP   = 26; // Menu: move up                   | reading: jump 10 words forward
+const int PIN_BTN_DOWN = 25; // Menu: move down                 | reading: jump 10 words back
 const int PIN_BTN_BACK = 12; // Back to the previous screen (does nothing in the main menu)
 const int PIN_BTN_PREV_CHAPTER = 14; // Reading: jump to the start of the previous chapter
 const int PIN_BTN_NEXT_CHAPTER = 15; // Reading: jump to the start of the next chapter
@@ -383,8 +383,8 @@ void loop() {
 
 // --- INPUT HANDLING ---
 // OK (0)    : menu: apply/click the selection | reading: play/pause
-// UP (26)   : menu: move up                   | reading: nothing (for now)
-// DOWN (25) : menu: move down                 | reading: nothing (for now)
+// UP (26)   : menu: move up                   | reading: jump 10 words forward
+// DOWN (25) : menu: move down                 | reading: jump 10 words back
 // BACK (12) : previous screen (Books/Options -> main menu, reading -> Books list);
 //             does nothing in the main menu
 // PREV CHAPTER (14) / NEXT CHAPTER (15) : reading only, jump to a chapter start
@@ -459,6 +459,16 @@ void handleInput() {
                 } else {
                     currentWordIndex = chapterStarts[max(0, c - 1)];
                 }
+                lastWordTime = millis();
+                changed = true;
+            }
+            if (pressed(BTN_UP)) {          // Jump 10 words forward
+                currentWordIndex = min(wordCount() - 1, currentWordIndex + 10);
+                lastWordTime = millis();
+                changed = true;
+            }
+            if (pressed(BTN_DOWN)) {        // Jump 10 words back
+                currentWordIndex = max(0, currentWordIndex - 10);
                 lastWordTime = millis();
                 changed = true;
             }
