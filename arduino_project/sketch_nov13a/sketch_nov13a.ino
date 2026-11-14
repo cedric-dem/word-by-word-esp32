@@ -22,6 +22,15 @@ const int NB_PINS = sizeof(PINS_GPIO) / sizeof(PINS_GPIO[0]);
 // Dernier événement : 0 = aucun, 1..3 = bouton, 100 + n = GPIO n
 int dernierBouton = 0;
 int boutonAffiche = -1; // force le premier affichage
+char texteBouton[20] = "Press...";
+
+// Liste de mots affichés un par un au centre de l'écran (modifiable)
+const char* MOTS[] = { "this", "is", "the", "story", "of", "john", "jones" };
+const int NB_MOTS = sizeof(MOTS) / sizeof(MOTS[0]);
+const unsigned long DUREE_MOT_MS = 1000; // durée d'affichage de chaque mot
+
+int motActuel = 0;
+unsigned long debutMot = 0; // instant (millis) où le mot actuel est apparu
 
 void afficher(const char* bouton) {
   oled.clearBuffer();
@@ -33,8 +42,8 @@ void afficher(const char* bouton) {
   // Dernier bouton appuyé en bas à gauche
   oled.drawStr(0, oled.getDisplayHeight() - 2, bouton);      // -2 = place pour les jambages
 
-  // Texte principal centré
-  const char* centre = "hello world";
+  // Mot actuel, centré
+  const char* centre = MOTS[motActuel];
   oled.setFont(u8g2_font_logisoso16_tr);
   int x = (oled.getDisplayWidth() - oled.getStrWidth(centre)) / 2;
   oled.drawStr(x, 40, centre); // 40 = ligne de base, texte centré verticalement
@@ -60,6 +69,7 @@ void setup() {
   // Initialisation de l'écran OLED
   Wire.begin(OLED_SDA, OLED_SCL);
   oled.begin();
+  debutMot = millis();
 }
 
 void loop() {
@@ -78,19 +88,32 @@ void loop() {
     }
   }
 
-  // Ne redessiner que si quelque chose a changé
+  bool redessiner = false;
+
+  // Passage au mot suivant après DUREE_MOT_MS (sans bloquer la lecture des boutons)
+  if (millis() - debutMot >= DUREE_MOT_MS) {
+    debutMot += DUREE_MOT_MS;
+    motActuel = (motActuel + 1) % NB_MOTS; // revient au début après le dernier mot
+    redessiner = true;
+  }
+
+  // Mise à jour du texte du bouton si un nouvel appui a eu lieu
   if (dernierBouton != boutonAffiche) {
     boutonAffiche = dernierBouton;
-    char texte[20];
     if (dernierBouton >= 100) {
-      snprintf(texte, sizeof(texte), "pin %d", dernierBouton - 100);
+      snprintf(texteBouton, sizeof(texteBouton), "pin %d", dernierBouton - 100);
     } else if (dernierBouton > 0) {
-      snprintf(texte, sizeof(texte), "Button %d", dernierBouton);
+      snprintf(texteBouton, sizeof(texteBouton), "Button %d", dernierBouton);
     } else {
-      snprintf(texte, sizeof(texte), "Press...");
+      snprintf(texteBouton, sizeof(texteBouton), "Press...");
     }
-    afficher(texte);
-    Serial.printf("Dernier evenement : %s\n", texte);
+    Serial.printf("Dernier evenement : %s\n", texteBouton);
+    redessiner = true;
+  }
+
+  // Ne redessiner que si quelque chose a changé
+  if (redessiner) {
+    afficher(texteBouton);
   }
 
   delay(20); // petit anti-rebond
