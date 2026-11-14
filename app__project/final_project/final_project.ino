@@ -35,6 +35,8 @@ const int PIN_BTN_DOWN = 25; // Menu: move down                 | reading: nothi
 const int PIN_BTN_BACK = 12; // Back to the previous screen (does nothing in the main menu)
 const int PIN_BTN_PREV_CHAPTER = 14; // Reading: jump to the start of the previous chapter
 const int PIN_BTN_NEXT_CHAPTER = 15; // Reading: jump to the start of the next chapter
+const int PIN_BTN_SLOWER = 18;       // Reading: decrease reading speed (-10%)
+const int PIN_BTN_FASTER = 19;       // Reading: increase reading speed (+10%)
 
 const unsigned long DEBOUNCE_MS = 30;
 
@@ -53,8 +55,10 @@ Button buttons[] = {
     {PIN_BTN_BACK},
     {PIN_BTN_PREV_CHAPTER},
     {PIN_BTN_NEXT_CHAPTER},
+    {PIN_BTN_SLOWER},
+    {PIN_BTN_FASTER},
 };
-enum { BTN_OK, BTN_UP, BTN_DOWN, BTN_BACK, BTN_PREV_CHAPTER, BTN_NEXT_CHAPTER };
+enum { BTN_OK, BTN_UP, BTN_DOWN, BTN_BACK, BTN_PREV_CHAPTER, BTN_NEXT_CHAPTER, BTN_SLOWER, BTN_FASTER };
 const int BUTTON_COUNT = sizeof(buttons) / sizeof(buttons[0]);
 
 // Non-blocking debounce. Each press fires justPressed exactly once.
@@ -384,6 +388,7 @@ void loop() {
 // BACK (12) : previous screen (Books/Options -> main menu, reading -> Books list);
 //             does nothing in the main menu
 // PREV CHAPTER (14) / NEXT CHAPTER (15) : reading only, jump to a chapter start
+// SLOWER (18) / FASTER (19) : reading only, speed -/+ 10% (150 to 450 wpm)
 
 // Moves a list selection with UP/DOWN (wraps around). Returns true if it moved.
 bool moveSelection(int& sel, int count) {
@@ -455,6 +460,14 @@ void handleInput() {
                     currentWordIndex = chapterStarts[max(0, c - 1)];
                 }
                 lastWordTime = millis();
+                changed = true;
+            }
+            if (pressed(BTN_SLOWER) && speedMultiplierIdx > 0) {
+                speedMultiplierIdx--;
+                changed = true;
+            }
+            if (pressed(BTN_FASTER) && speedMultiplierIdx < SPEED_COUNT - 1) {
+                speedMultiplierIdx++;
                 changed = true;
             }
             break;
