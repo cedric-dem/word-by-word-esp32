@@ -66,7 +66,7 @@ def encode_words(words: list[str], word_ids: dict[str, int]) -> str:
 
 def write_wof_file(path: Path, word_counts: dict[str, int], word_ids: dict[str, int], encoded_text: str) -> None:
     with open(path, "w", encoding="utf-8") as wof_file:
-        wof_file.write(f"dictionary = {json.dumps(word_counts, ensure_ascii=False)}\n")
+        #wof_file.write(f"dictionary = {json.dumps(word_counts, ensure_ascii=False)}\n")
         #wof_file.write(f"dictionary_sorted = {json.dumps(word_ids, ensure_ascii=False)}\n")
         wof_file.write(f"dictionary_short_ids = {json.dumps(to_short_ids(word_ids), ensure_ascii=False)}\n")
         wof_file.write(f"book = {json.dumps(encoded_text)}\n")
