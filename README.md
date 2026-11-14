@@ -1,6 +1,6 @@
 # word-by-word-esp32
 
-The goal is a word-by-word reader (RSVP: Rapid Serial Visual Presentation) running on an ESP32. Books are shown one
+The goal is a word-by-word reader running on an ESP32. Books are shown one
 word at a time in the middle of a small screen, at an adjustable speed.
 
 Current hardware: **ideaspark ESP32** with its built-in **0.96" SSD1306 OLED** (128x64, I2C).
@@ -77,14 +77,6 @@ Each button goes between its GPIO and **GND** (the internal pull-ups are enabled
 | 18 | — | slower (−10%) |
 | 19 | — | faster (+10%) |
 
-Notes on pins:
-
-- **GPIO 0** is also the BOOT button: don't hold it while powering on, or the board starts in upload mode.
-- **GPIO 12** sets the flash voltage at power-on: a button to GND is fine, never pull it up to 3.3V.
-- **GPIO 34, 35, 36, 39** are input-only with no internal pull-up: they float and can't be used for buttons without
-  an external 10k resistor to 3.3V.
-- GPIO 6–11 (internal flash) and 1/3 (USB serial) are not usable.
-
 Not assigned to a button yet: *hide / switch layout* (the code has a `focusMode` that hides the top line and the
 progress bar).
 
@@ -123,30 +115,12 @@ Space for books: **1.4 MB** (default partition scheme). Very large books (the Bi
 
 1. **Sketch**: open `final_project.ino` in Arduino IDE 2 and click Upload.
 2. **Books**: copy the `.txt` files into `app__project/final_project/data/`, close the Serial Monitor, then
-   **Ctrl+Shift+P → "Upload LittleFS to Pico/ESP8266/ESP32"** (restart the IDE once after installing the plugin,
+   **Ctrl+Shift+P or F1 → "Upload LittleFS to Pico/ESP8266/ESP32"** (restart the IDE once after installing the plugin,
    otherwise the command doesn't appear).
-
-Uploading the sketch does not erase the books; re-upload the books only when the `data` folder changes.
-
-Books can also be uploaded from a terminal, in the `final_project` folder (port COM9 here):
-
-```bash
-"C:\Users\demue\AppData\Local\Arduino15\packages\esp32\tools\mklittlefs\4.0.2-db0513a\mklittlefs.exe" -c data -b 4096 -p 256 -s 0x160000 littlefs.bin
-```
-
-```bash
-"C:\Users\demue\AppData\Local\Arduino15\packages\esp32\tools\esptool_py\5.3.1\esptool.exe" --chip esp32 --port COM9 --baud 921600 write-flash 0x290000 littlefs.bin
-```
-
-#### debugging
-
-Serial Monitor at **115200** baud:
-
-- at boot: `LittleFS ok, N book(s)` (0 books = the books were not uploaded)
-- when a book is opened: `Opened /<name>.txt: N words, N chapters`
 
 #### to do
 
 - read the optimized `.wof` format, not only `.txt`
 - a button for *hide / switch layout*
 - remember the reading position after a restart
+- progress bars for "page progression" (currents words, in the page),"book progression"(page out of nb of pages), "words progression" (total number of words out of total nb of words in the book), "battery status", "speed", hidden"
