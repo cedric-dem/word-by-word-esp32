@@ -7,6 +7,12 @@ goal is to make a word by word reader, using esp32 (lilygo t display ? not sure 
 convert epub file to text files, then to "optimized" text files (words are given an id, to avoid redundant data, as
 esp32 usually have 4 Mo of rom)
 
+### phase 1 : convert epub file to txt file
+
+just extraction of raw text to txt files
+
+### phase 2 : optimization of the files using dictionary
+
 ## arduino ide project
 
 project to flash on the esp-32
@@ -34,3 +40,4 @@ pause/play
 #### software
 
 C++ code
+should be able to read either directly txt files, OR optimized custom format
