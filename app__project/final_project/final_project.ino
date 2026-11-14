@@ -608,15 +608,25 @@ void drawHeader(const char* title) {
 }
 
 // --- RENDER SCREENS ---
-void drawMenu() {
-    drawHeader(txt(T_MENU));
+// The OLED is two-colour: a 16 px yellow band and a 48 px blue area. With the
+// screen rotated 180°, the yellow band is at the bottom (y = 48..63).
+const int YELLOW_TOP = SCREEN_H - 16;
 
+void drawMenu() {
+    oled.setFont(FONT_SMALL);
+
+    // Blue area: the 3 menu entries
     char langItem[32];
     snprintf(langItem, sizeof(langItem), "%s: %s", txt(T_LANG), langCodes[currentLang]);
     const char* items[3] = {txt(T_BOOKS), txt(T_OPTIONS), langItem};
     for (int i = 0; i < menuMaxItems; i++) {
-        drawItem(25 + i * 13, items[i], i == menuSelection);
+        drawItem(13 + i * 15, items[i], i == menuSelection);
     }
+
+    // Yellow band: a line, then the menu title, centred
+    oled.drawHLine(0, YELLOW_TOP + 1, SCREEN_W);
+    const char* title = txt(T_MENU);
+    oled.drawUTF8((SCREEN_W - oled.getUTF8Width(title)) / 2, SCREEN_H - 3, title);
 }
 
 void drawBooksList() {
