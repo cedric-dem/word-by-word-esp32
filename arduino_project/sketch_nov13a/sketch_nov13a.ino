@@ -25,6 +25,11 @@ int boutonAffiche = -1; // force le premier affichage
 
 void afficher(const char* texte) {
   oled.clearBuffer();
+
+  // Niveau de batterie en haut à gauche (valeur fixe pour l'instant)
+  oled.setFont(u8g2_font_6x10_tr);
+  oled.drawStr(0, 8, "battery 42%"); // 8 = ligne de base de la police 6x10
+
   oled.setFont(u8g2_font_logisoso16_tr);
   int x = (oled.getDisplayWidth() - oled.getStrWidth(texte)) / 2;
   oled.drawStr(x, 40, texte); // 40 = ligne de base, texte centré verticalement
