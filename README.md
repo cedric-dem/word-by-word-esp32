@@ -74,10 +74,9 @@ Each button goes between its GPIO and **GND** (the internal pull-ups are enabled
 | 12 | back to the previous screen (nothing in the main menu) | back to the Books list (position is kept) |
 | 14 | — | previous chapter |
 | 15 | — | next chapter |
-| 18 | — | slower (−10%) |
-| 19 | — | faster (+10%) |
-
-Not assigned to a button yet: *hide / switch layout*.
+| 18 | — | slower (−25 wpm) |
+| 19 | — | faster (+25 wpm) |
+| 13 | — | switch the bottom display: focus → speed → book progress |
 
 ### software
 
@@ -91,12 +90,17 @@ C++ code (Arduino), one sketch: `final_project.ino`.
 
 On these menu screens the choices are in the blue area and the page title is in the yellow band at the bottom.
 
-- **Reading**: only the current word, centred (smaller font for long words). No progress, speed or pause
-  indicator is shown.
+- **Reading**: the current word, centred in the blue area (smaller font for long words). The yellow band at the
+  bottom depends on the display mode, switched with pin 13:
+  - **focus mode** (default): nothing
+  - **speed indication**: a bar showing the reading speed (empty = 100 wpm, half = 300 wpm, full = 500 wpm),
+    with the text `WPM : 300wpm` written in negative on it
+  - **book progression**: a bar showing the current page out of the number of pages, with the text
+    `Page 27/125` written in negative on it. A page is one chapter of the epub (one `<New_Page>` marker).
 
 #### reading speed
 
-- Base speed 300 wpm, adjustable from 150 to 450 wpm in 10% steps (reset to 300 at power-on).
+- Base speed 300 wpm, adjustable from 100 to 500 wpm in steps of 25 wpm (reset to 300 at power-on).
 - Longer words stay on screen a bit longer (+5% per letter after the 5th).
 - A word ending with `,` `;` `:` stays 1.5× longer, one ending with `.` `!` `?` stays 2× longer.
 
@@ -120,6 +124,5 @@ Space for books: **1.4 MB** (default partition scheme). Very large books (the Bi
 #### to do
 
 - read the optimized `.wof` format, not only `.txt`
-- a button for *hide / switch layout*
 - remember the reading position after a restart
 - progress bars for "page progression" (currents words, in the page),"book progression"(page out of nb of pages), "words progression" (total number of words out of total nb of words in the book), "battery status", "speed", hidden"

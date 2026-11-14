@@ -35,8 +35,9 @@ const int PIN_BTN_DOWN = 25; // Menu: move down                 | reading: jump 
 const int PIN_BTN_BACK = 12; // Back to the previous screen (does nothing in the main menu)
 const int PIN_BTN_PREV_CHAPTER = 14; // Reading: jump to the start of the previous chapter
 const int PIN_BTN_NEXT_CHAPTER = 15; // Reading: jump to the start of the next chapter
-const int PIN_BTN_SLOWER = 18;       // Reading: decrease reading speed (-10%)
-const int PIN_BTN_FASTER = 19;       // Reading: increase reading speed (+10%)
+const int PIN_BTN_SLOWER = 18;       // Reading: decrease reading speed (-25 wpm)
+const int PIN_BTN_FASTER = 19;       // Reading: increase reading speed (+25 wpm)
+const int PIN_BTN_DISPLAY = 13;      // Reading: cycle the bottom display (focus / speed / book progress)
 
 const unsigned long DEBOUNCE_MS = 30;
 
@@ -57,8 +58,9 @@ Button buttons[] = {
     {PIN_BTN_NEXT_CHAPTER},
     {PIN_BTN_SLOWER},
     {PIN_BTN_FASTER},
+    {PIN_BTN_DISPLAY},
 };
-enum { BTN_OK, BTN_UP, BTN_DOWN, BTN_BACK, BTN_PREV_CHAPTER, BTN_NEXT_CHAPTER, BTN_SLOWER, BTN_FASTER };
+enum { BTN_OK, BTN_UP, BTN_DOWN, BTN_BACK, BTN_PREV_CHAPTER, BTN_NEXT_CHAPTER, BTN_SLOWER, BTN_FASTER, BTN_DISPLAY };
 const int BUTTON_COUNT = sizeof(buttons) / sizeof(buttons[0]);
 
 // Non-blocking debounce. Each press fires justPressed exactly once.
@@ -316,11 +318,26 @@ std::string bookTitle(const std::string& path) {
 // --- READING ENGINE ---
 int currentWordIndex = 0;
 bool isPlaying = false;
-int baseWPM = 300;          // Words per minute baseline
-int speedMultiplierIdx = 5; // 5 = 100% (range 0 to 10: 50% to 150%)
-float speeds[] = {0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1.0f, 1.1f, 1.2f, 1.3f, 1.4f, 1.5f};
-const int SPEED_COUNT = sizeof(speeds) / sizeof(speeds[0]);
+// Reading speed in words per minute, changed with the SLOWER/FASTER buttons
+const int MIN_WPM = 100;
+const int MAX_WPM = 500;
+const int WPM_STEP = 25;
+int readingWPM = 300;
 unsigned long lastWordTime = 0;
+
+// Bottom (yellow) part of the reading screen, cycled with PIN_BTN_DISPLAY
+const int DISPLAY_FOCUS    = 0;  // Nothing
+const int DISPLAY_SPEED    = 1;  // Speed bar: MIN_WPM = empty, MAX_WPM = full
+const int DISPLAY_PROGRESS = 2;  // Book progress bar: current page / number of pages
+const int DISPLAY_MODE_COUNT = 3;
+int displayMode = DISPLAY_FOCUS;
+
+// Index of the chapter ("page") the current word belongs to
+int currentChapter() {
+    int c = 0;
+    while (c + 1 < (int)chapterStarts.size() && chapterStarts[c + 1] <= currentWordIndex) c++;
+    return c;
+}
 
 // --- FUNCTION PROTOTYPES ---
 void drawMenu();
@@ -387,7 +404,8 @@ void loop() {
 // BACK (12) : previous screen (Books/Options -> main menu, reading -> Books list);
 //             does nothing in the main menu
 // PREV CHAPTER (14) / NEXT CHAPTER (15) : reading only, jump to a chapter start
-// SLOWER (18) / FASTER (19) : reading only, speed -/+ 10% (150 to 450 wpm)
+// SLOWER (18) / FASTER (19) : reading only, speed -/+ 25 wpm (100 to 500 wpm)
+// DISPLAY (13) : reading only, bottom display: focus -> speed bar -> book progress
 
 // Moves a list selection with UP/DOWN (wraps around). Returns true if it moved.
 bool moveSelection(int& sel, int count) {
@@ -449,8 +467,7 @@ void handleInput() {
             }
             if (pressed(BTN_PREV_CHAPTER) || pressed(BTN_NEXT_CHAPTER)) {
                 // Chapter the current word belongs to
-                int c = 0;
-                while (c + 1 < (int)chapterStarts.size() && chapterStarts[c + 1] <= currentWordIndex) c++;
+                int c = currentChapter();
                 if (pressed(BTN_NEXT_CHAPTER)) {
                     if (c + 1 < (int)chapterStarts.size()) currentWordIndex = chapterStarts[c + 1];
                 } else {
@@ -469,12 +486,16 @@ void handleInput() {
                 lastWordTime = millis();
                 changed = true;
             }
-            if (pressed(BTN_SLOWER) && speedMultiplierIdx > 0) {
-                speedMultiplierIdx--;
+            if (pressed(BTN_DISPLAY)) {
+                displayMode = (displayMode + 1) % DISPLAY_MODE_COUNT;
                 changed = true;
             }
-            if (pressed(BTN_FASTER) && speedMultiplierIdx < SPEED_COUNT - 1) {
-                speedMultiplierIdx++;
+            if (pressed(BTN_SLOWER) && readingWPM > MIN_WPM) {
+                readingWPM = max(MIN_WPM, readingWPM - WPM_STEP);
+                changed = true;
+            }
+            if (pressed(BTN_FASTER) && readingWPM < MAX_WPM) {
+                readingWPM = min(MAX_WPM, readingWPM + WPM_STEP);
                 changed = true;
             }
             break;
@@ -551,8 +572,7 @@ void advanceReading() {
 }
 
 unsigned long calculateWordDelay(const std::string& word) {
-    float baseDelay = (60.0f / baseWPM) * 1000.0f; // ms per word
-    float currentSpeedMult = speeds[speedMultiplierIdx];
+    float baseDelay = (60.0f / readingWPM) * 1000.0f; // ms per word
 
     // Length factor: longer words stay slightly longer
     float lengthFactor = 1.0f + (max(0, (int)word.length() - 5) * 0.05f);
@@ -565,7 +585,7 @@ unsigned long calculateWordDelay(const std::string& word) {
         else if (lastChar == ',' || lastChar == ';' || lastChar == ':') punctFactor = 1.5f;
     }
 
-    return (unsigned long)(baseDelay * lengthFactor * punctFactor / currentSpeedMult);
+    return (unsigned long)(baseDelay * lengthFactor * punctFactor);
 }
 
 // --- DRAWING HELPERS ---
@@ -656,11 +676,43 @@ void drawOptions() {
     drawPageTitle(txt(T_OPTIONS));
 }
 
+// Progress bar filling the yellow band, with a centred label drawn in XOR:
+// its pixels take the opposite colour of whatever is under them (filled or empty)
+void drawBarWithLabel(float fraction, const char* label) {
+    const int barY = YELLOW_TOP + 2;            // Leaves 1 px below the blue area
+    const int barH = SCREEN_H - barY;
+    fraction = constrain(fraction, 0.0f, 1.0f);
+
+    oled.setDrawColor(1);
+    oled.drawFrame(0, barY, SCREEN_W, barH);
+    oled.drawBox(0, barY, (int)(fraction * SCREEN_W + 0.5f), barH);
+
+    oled.setFont(FONT_SMALL);
+    oled.setFontMode(1);                        // Transparent background
+    oled.setDrawColor(2);                       // XOR = negative of the bar
+    int x = (SCREEN_W - oled.getUTF8Width(label)) / 2;
+    oled.drawUTF8(x, barY + (barH + 7) / 2, label);   // 7 px = cap height of the font
+    oled.setDrawColor(1);
+}
+
 void drawReading() {
     int total = wordCount();
     if (total == 0) return;
 
-    // Only the current word is shown, centred. Falls back to smaller fonts for long words.
+    // Bottom (yellow) part, depending on the display mode
+    char label[32];
+    if (displayMode == DISPLAY_SPEED) {
+        int wpm = readingWPM;
+        snprintf(label, sizeof(label), "WPM : %dwpm", wpm);
+        drawBarWithLabel((float)(wpm - MIN_WPM) / (MAX_WPM - MIN_WPM), label);
+    } else if (displayMode == DISPLAY_PROGRESS) {
+        int pages = (int)chapterStarts.size();
+        int page = currentChapter() + 1;
+        snprintf(label, sizeof(label), "Page %d/%d", page, pages);
+        drawBarWithLabel((float)page / pages, label);
+    }
+
+    // Current word, centred in the blue area. Falls back to smaller fonts for long words.
     std::string word = getWord(currentWordIndex);
     const uint8_t* fonts[] = {FONT_WORD_L, FONT_WORD_M, FONT_WORD_S};
     int baselines[] = {40, 37, 36};
