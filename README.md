@@ -77,8 +77,7 @@ Each button goes between its GPIO and **GND** (the internal pull-ups are enabled
 | 18 | — | slower (−10%) |
 | 19 | — | faster (+10%) |
 
-Not assigned to a button yet: *hide / switch layout* (the code has a `focusMode` that hides the top line and the
-progress bar).
+Not assigned to a button yet: *hide / switch layout*.
 
 ### software
 
@@ -89,11 +88,11 @@ C++ code (Arduino), one sketch: `final_project.ino`.
 - **Main menu**: Books, Options (title "MAIN MENU" in the yellow band at the bottom)
 - **Books**: every `.txt` file found in the flash, plus a built-in sample book
 - **Options**: theme (Dark / Light = inverted screen), language (EN / FR / ES)
-- **Reading**: the current word in the middle (smaller font for long words), with
-  - top left: progress in the book (%)
-  - top centre: "paused" when paused
-  - top right: speed in words per minute
-  - bottom: progress bar
+
+On these menu screens the choices are in the blue area and the page title is in the yellow band at the bottom.
+
+- **Reading**: only the current word, centred (smaller font for long words). No progress, speed or pause
+  indicator is shown.
 
 #### reading speed
 

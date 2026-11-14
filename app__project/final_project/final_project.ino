@@ -93,11 +93,11 @@ int currentThemeIndex = 0;
 enum Lang { LANG_EN, LANG_FR, LANG_ES };
 Lang currentLang = LANG_EN;
 
-enum TextId { T_BOOKS, T_OPTIONS, T_THEME, T_LANG, T_MENU, T_LOADING, T_PAUSED, TEXT_COUNT };
+enum TextId { T_BOOKS, T_OPTIONS, T_THEME, T_LANG, T_MENU, T_LOADING, TEXT_COUNT };
 const char* texts[3][TEXT_COUNT] = {
-    {"Books",  "Options",  "Theme",  "Language", "MAIN MENU",      "Loading...",    "paused"},
-    {"Livres", "Options",  "Thème",  "Langue",   "MENU PRINCIPAL", "Chargement...", "pause"},
-    {"Libros", "Opciones", "Tema",   "Idioma",   "MENÚ PRINCIPAL", "Cargando...",   "pausa"},
+    {"Books",  "Options",  "Theme",  "Language", "MAIN MENU",      "Loading..."},
+    {"Livres", "Options",  "Thème",  "Langue",   "MENU PRINCIPAL", "Chargement..."},
+    {"Libros", "Opciones", "Tema",   "Idioma",   "MENÚ PRINCIPAL", "Cargando..."},
 };
 const char* langCodes[] = {"EN", "FR", "ES"};
 const char* txt(int id) { return texts[currentLang][id]; }
@@ -321,7 +321,6 @@ int speedMultiplierIdx = 5; // 5 = 100% (range 0 to 10: 50% to 150%)
 float speeds[] = {0.5f, 0.6f, 0.7f, 0.8f, 0.9f, 1.0f, 1.1f, 1.2f, 1.3f, 1.4f, 1.5f};
 const int SPEED_COUNT = sizeof(speeds) / sizeof(speeds[0]);
 unsigned long lastWordTime = 0;
-bool focusMode = false;     // Hides status/progress bars
 
 // --- FUNCTION PROTOTYPES ---
 void drawMenu();
@@ -661,30 +660,7 @@ void drawReading() {
     int total = wordCount();
     if (total == 0) return;
 
-    if (!focusMode) {
-        oled.setFont(FONT_SMALL);
-
-        // Top line: progress on the left, speed on the right
-        char buf[24];
-        int pct = (int)((long long)currentWordIndex * 100 / total);
-        snprintf(buf, sizeof(buf), "%d%%", pct);
-        oled.drawStr(0, 8, buf);
-
-        snprintf(buf, sizeof(buf), "%dwpm", (int)(baseWPM * speeds[speedMultiplierIdx] + 0.5f));
-        oled.drawStr(SCREEN_W - oled.getStrWidth(buf), 8, buf);
-
-        if (!isPlaying) {
-            const char* p = txt(T_PAUSED);
-            oled.drawUTF8((SCREEN_W - oled.getUTF8Width(p)) / 2, 8, p);
-        }
-
-        // Bottom: book progress bar
-        const int barY = 58, barH = 6;
-        oled.drawFrame(0, barY, SCREEN_W, barH);
-        oled.drawBox(0, barY, (int)((long long)currentWordIndex * SCREEN_W / total), barH);
-    }
-
-    // Current word, centred. Falls back to smaller fonts for long words.
+    // Only the current word is shown, centred. Falls back to smaller fonts for long words.
     std::string word = getWord(currentWordIndex);
     const uint8_t* fonts[] = {FONT_WORD_L, FONT_WORD_M, FONT_WORD_S};
     int baselines[] = {40, 37, 36};
