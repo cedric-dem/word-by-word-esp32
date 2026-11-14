@@ -86,7 +86,7 @@ C++ code (Arduino), one sketch: `final_project.ino`.
 
 #### screens
 
-- **Main menu**: Books, Options, Language
+- **Main menu**: Books, Options (title "MAIN MENU" in the yellow band at the bottom)
 - **Books**: every `.txt` file found in the flash, plus a built-in sample book
 - **Options**: theme (Dark / Light = inverted screen), language (EN / FR / ES)
 - **Reading**: the current word in the middle (smaller font for long words), with

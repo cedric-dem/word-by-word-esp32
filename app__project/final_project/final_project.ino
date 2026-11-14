@@ -107,7 +107,7 @@ enum AppState { STATE_MENU, STATE_BOOKS_LIST, STATE_OPTIONS, STATE_READING };
 AppState currentState = STATE_MENU;
 
 int menuSelection = 0;
-const int menuMaxItems = 3;
+const int menuMaxItems = 2;   // Books, Options
 int optionsSelection = 0;   // 0 = theme, 1 = language
 bool needRedraw = true;
 
@@ -410,11 +410,9 @@ void handleInput() {
                     if (bookSelection > (int)bookFiles.size()) bookSelection = 0;
                     listMessage = "";
                     currentState = STATE_BOOKS_LIST;
-                } else if (menuSelection == 1) {
+                } else {
                     optionsSelection = 0;
                     currentState = STATE_OPTIONS;
-                } else {
-                    currentLang = (Lang)((currentLang + 1) % 3);
                 }
                 changed = true;
             }
@@ -615,10 +613,8 @@ const int YELLOW_TOP = SCREEN_H - 16;
 void drawMenu() {
     oled.setFont(FONT_SMALL);
 
-    // Blue area: the 3 menu entries
-    char langItem[32];
-    snprintf(langItem, sizeof(langItem), "%s: %s", txt(T_LANG), langCodes[currentLang]);
-    const char* items[3] = {txt(T_BOOKS), txt(T_OPTIONS), langItem};
+    // Blue area: the menu entries
+    const char* items[] = {txt(T_BOOKS), txt(T_OPTIONS)};
     for (int i = 0; i < menuMaxItems; i++) {
         drawItem(13 + i * 15, items[i], i == menuSelection);
     }
