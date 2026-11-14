@@ -1,9 +1,10 @@
 """Convert the plain-text books in books_txt/ into .wof files (Words Optimization Format).
 
-Each .wof file contains three lines:
-    dictionary = {word: occurrence_count, ...}   most frequent words first
-    dictionary_sorted = {word: word_id, ...}     id 0 = most frequent word
-    book = "id id id ..."                        every word of the book, replaced by its id
+Each .wof file contains four lines:
+    dictionary = {word: occurrence_count, ...}       most frequent words first
+    dictionary_sorted = {word: word_id, ...}         id 0 = most frequent word
+    dictionary_short_ids = {word: "short_id", ...}   same ids as dictionary_sorted, written in base 62
+    book = "id id id ..."                            every word of the book, replaced by its id
 """
 
 import json
@@ -16,6 +17,9 @@ TXT_BOOKS_DIR = SCRIPT_DIR / "books_txt"
 WOF_BOOKS_DIR = SCRIPT_DIR / "books_wof"
 WOF_EXTENSION = ".wof"
 PAGE_BREAK_MARKER = "<New_Page>"
+
+# Base 62 digits, in order: 0-9 (values 0-9), a-z (10-35), A-Z (36-61).
+BASE62_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 # A word = a run of letters (accented letters included), optionally joined by an
 # apostrophe (don't, aujourd'hui). Digits, dots, commas, quotes, etc. are ignored.
@@ -39,6 +43,22 @@ def assign_word_ids(word_counts: dict[str, int]) -> dict[str, int]:
     return {word: word_id for word_id, word in enumerate(words_by_frequency)}
 
 
+def to_base62(number: int) -> str:
+    """Write a non-negative integer in base 62 (0 -> "0", 61 -> "Z", 62 -> "10")."""
+    base = len(BASE62_ALPHABET)
+    digits = []
+    while True:
+        number, remainder = divmod(number, base)
+        digits.append(BASE62_ALPHABET[remainder])
+        if number == 0:
+            return "".join(reversed(digits))
+
+
+def to_short_ids(word_ids: dict[str, int]) -> dict[str, str]:
+    """Same mapping as word_ids, but with every id written in base 62."""
+    return {word: to_base62(word_id) for word, word_id in word_ids.items()}
+
+
 def encode_words(words: list[str], word_ids: dict[str, int]) -> str:
     """Replace every word with its id, space-separated."""
     return " ".join(str(word_ids[word]) for word in words)
@@ -48,6 +68,7 @@ def write_wof_file(path: Path, word_counts: dict[str, int], word_ids: dict[str, 
     with open(path, "w", encoding="utf-8") as wof_file:
         wof_file.write(f"dictionary = {json.dumps(word_counts, ensure_ascii=False)}\n")
         wof_file.write(f"dictionary_sorted = {json.dumps(word_ids, ensure_ascii=False)}\n")
+        wof_file.write(f"dictionary_short_ids = {json.dumps(to_short_ids(word_ids), ensure_ascii=False)}\n")
         wof_file.write(f"book = {json.dumps(encoded_text)}\n")
 
 
