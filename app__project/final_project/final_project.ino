@@ -28,40 +28,35 @@ const int SCREEN_H = 64;
 // --- NAVIGATION BUTTONS ---
 // Wire each button between the pin and GND (internal pull-ups are enabled).
 // GPIO 21 can't be used: it is the OLED's SDA line.
-const int PIN_BTN_NEXT   = 18; // Next item / reading: slower (hold: faster)
-const int PIN_BTN_SELECT = 19; // Open / toggle / reading: play-pause (hold: focus mode)
-const int PIN_BTN_BACK   = 23; // Back to menu / reading: back (hold: rewind 10 words)
+// Note: GPIO 0 is the BOOT button - don't hold it while powering on.
+const int PIN_BTN_OK   = 0;  // Menu: apply/click the selection | reading: play/pause
+const int PIN_BTN_UP   = 12; // Menu: move up                   | reading: nothing
+const int PIN_BTN_DOWN = 13; // Menu: move down                 | reading: nothing
 
-const unsigned long DEBOUNCE_MS   = 30;
-const unsigned long LONG_PRESS_MS = 600;
+const unsigned long DEBOUNCE_MS = 30;
 
 struct Button {
     int pin;
     bool pressed;               // Debounced state
     bool lastRaw;
     unsigned long lastChange;
-    unsigned long pressStart;
-    bool longFired;
-    bool click;                 // Event: released before LONG_PRESS_MS
-    bool hold;                  // Event: held for LONG_PRESS_MS (fires once)
+    bool justPressed;           // Event: pressed during this loop iteration
 };
 
 Button buttons[] = {
-    {PIN_BTN_NEXT},
-    {PIN_BTN_SELECT},
-    {PIN_BTN_BACK},
+    {PIN_BTN_OK},
+    {PIN_BTN_UP},
+    {PIN_BTN_DOWN},
 };
-enum { BTN_NEXT, BTN_SELECT, BTN_BACK };
+enum { BTN_OK, BTN_UP, BTN_DOWN };
 const int BUTTON_COUNT = sizeof(buttons) / sizeof(buttons[0]);
 
-// Non-blocking debounce, sets click/hold events for this loop iteration.
-// Returns true when any button was pressed or released (to refresh the indicator).
-bool updateButtons() {
-    bool stateChanged = false;
+// Non-blocking debounce. Each press fires justPressed exactly once.
+void updateButtons() {
     unsigned long now = millis();
     for (int i = 0; i < BUTTON_COUNT; i++) {
         Button& b = buttons[i];
-        b.click = b.hold = false;
+        b.justPressed = false;
         if (b.pin < 0) continue;
 
         bool raw = digitalRead(b.pin) == LOW;
@@ -71,24 +66,12 @@ bool updateButtons() {
         }
         if (raw != b.pressed && now - b.lastChange >= DEBOUNCE_MS) {
             b.pressed = raw;
-            stateChanged = true;
-            if (raw) {
-                b.pressStart = now;
-                b.longFired = false;
-            } else if (!b.longFired) {
-                b.click = true;
-            }
-        }
-        if (b.pressed && !b.longFired && now - b.pressStart >= LONG_PRESS_MS) {
-            b.longFired = true;
-            b.hold = true;
+            if (raw) b.justPressed = true;
         }
     }
-    return stateChanged;
 }
 
-// Click, or hold (for screens where a long press has no special meaning)
-bool anyPress(int idx) { return buttons[idx].click || buttons[idx].hold; }
+bool pressed(int idx) { return buttons[idx].justPressed; }
 
 // --- PRESSED-PIN INDICATOR ---
 // Every usable GPIO is watched; any pin pulled to GND is shown at the top centre.
@@ -138,11 +121,11 @@ int currentThemeIndex = 0;
 enum Lang { LANG_EN, LANG_FR, LANG_ES };
 Lang currentLang = LANG_EN;
 
-enum TextId { T_BOOKS, T_OPTIONS, T_THEME, T_LANG, T_MENU, T_LOADING, T_PAUSED, TEXT_COUNT };
+enum TextId { T_BOOKS, T_OPTIONS, T_THEME, T_LANG, T_MENU, T_LOADING, T_PAUSED, T_BACK, TEXT_COUNT };
 const char* texts[3][TEXT_COUNT] = {
-    {"Books",  "Options",  "Theme",  "Language", "MAIN MENU",      "Loading...",  "paused"},
-    {"Livres", "Options",  "Thème",  "Langue",   "MENU PRINCIPAL", "Chargement...", "pause"},
-    {"Libros", "Opciones", "Tema",   "Idioma",   "MENÚ PRINCIPAL", "Cargando...", "pausa"},
+    {"Books",  "Options",  "Theme",  "Language", "MAIN MENU",      "Loading...",    "paused", "Back"},
+    {"Livres", "Options",  "Thème",  "Langue",   "MENU PRINCIPAL", "Chargement...", "pause",  "Retour"},
+    {"Libros", "Opciones", "Tema",   "Idioma",   "MENÚ PRINCIPAL", "Cargando...",   "pausa",  "Atrás"},
 };
 const char* langCodes[] = {"EN", "FR", "ES"};
 const char* txt(int id) { return texts[currentLang][id]; }
@@ -153,7 +136,7 @@ AppState currentState = STATE_MENU;
 
 int menuSelection = 0;
 const int menuMaxItems = 3;
-int optionsSelection = 0;   // 0 = theme, 1 = language
+int optionsSelection = 0;   // 0 = theme, 1 = language, 2 = back
 bool needRedraw = true;
 
 // --- HARDCODED SAMPLE BOOK ---
@@ -372,19 +355,25 @@ void loop() {
 }
 
 // --- INPUT HANDLING ---
-// NEXT (18)   : next item       | reading: slower, hold = faster
-// SELECT (19) : open / change   | reading: play/pause, hold = focus mode
-// BACK (23)   : back to menu    | reading: back to menu, hold = rewind 10 words
+// OK (0)    : menu: apply/click the selection | reading: play/pause
+// UP (12)   : menu: move up                   | reading: nothing (for now)
+// DOWN (13) : menu: move down                 | reading: nothing (for now)
+
+// Moves a list selection with UP/DOWN (wraps around). Returns true if it moved.
+bool moveSelection(int& sel, int count) {
+    if (count <= 0) return false;
+    if (pressed(BTN_UP))   { sel = (sel - 1 + count) % count; return true; }
+    if (pressed(BTN_DOWN)) { sel = (sel + 1) % count;         return true; }
+    return false;
+}
+
 void handleInput() {
     bool changed = false;
 
     switch (currentState) {
         case STATE_MENU:
-            if (anyPress(BTN_NEXT)) {
-                menuSelection = (menuSelection + 1) % menuMaxItems;
-                changed = true;
-            }
-            if (anyPress(BTN_SELECT)) {
+            if (moveSelection(menuSelection, menuMaxItems)) changed = true;
+            if (pressed(BTN_OK)) {
                 if (menuSelection == 0) {
                     scanBooks();
                     if (bookSelection > (int)bookFiles.size()) bookSelection = 0;
@@ -400,62 +389,39 @@ void handleInput() {
             }
             break;
 
-        case STATE_BOOKS_LIST:
-            if (anyPress(BTN_NEXT)) {
-                // The built-in sample is the last entry
-                bookSelection = (bookSelection + 1) % ((int)bookFiles.size() + 1);
+        case STATE_BOOKS_LIST: {
+            // Entries: the .txt books, then the built-in sample, then "Back"
+            int entries = (int)bookFiles.size() + 2;
+            if (moveSelection(bookSelection, entries)) {
                 listMessage = "";
                 changed = true;
             }
-            if (anyPress(BTN_SELECT)) {
-                openSelectedBook();
+            if (pressed(BTN_OK)) {
+                if (bookSelection == entries - 1) currentState = STATE_MENU;
+                else openSelectedBook();
                 changed = true;
             }
             break;
+        }
 
         case STATE_OPTIONS:
-            if (anyPress(BTN_NEXT)) {
-                optionsSelection = (optionsSelection + 1) % 2;
-                changed = true;
-            }
-            if (anyPress(BTN_SELECT)) {
-                if (optionsSelection == 0) currentThemeIndex = (currentThemeIndex + 1) % THEME_COUNT;
-                else currentLang = (Lang)((currentLang + 1) % 3);
+            // Entries: Theme, Language, Back
+            if (moveSelection(optionsSelection, 3)) changed = true;
+            if (pressed(BTN_OK)) {
+                if (optionsSelection == 0)      currentThemeIndex = (currentThemeIndex + 1) % THEME_COUNT;
+                else if (optionsSelection == 1) currentLang = (Lang)((currentLang + 1) % 3);
+                else                            currentState = STATE_MENU;
                 changed = true;
             }
             break;
 
         case STATE_READING:
-            if (buttons[BTN_NEXT].click && speedMultiplierIdx > 0) {
-                speedMultiplierIdx--;               // Slower (-10%)
-                changed = true;
-            }
-            if (buttons[BTN_NEXT].hold && speedMultiplierIdx < SPEED_COUNT - 1) {
-                speedMultiplierIdx++;               // Faster (+10%)
-                changed = true;
-            }
-            if (buttons[BTN_SELECT].click) {
+            if (pressed(BTN_OK)) {
                 isPlaying = !isPlaying;
                 lastWordTime = millis();
                 changed = true;
             }
-            if (buttons[BTN_SELECT].hold) {
-                focusMode = !focusMode;
-                changed = true;
-            }
-            if (buttons[BTN_BACK].hold) {
-                currentWordIndex = max(0, currentWordIndex - 10);
-                lastWordTime = millis();
-                changed = true;
-            }
             break;
-    }
-
-    // Back to the main menu from any screen (reading position is kept)
-    if (buttons[BTN_BACK].click && currentState != STATE_MENU) {
-        currentState = STATE_MENU;
-        isPlaying = false;
-        changed = true;
     }
 
     if (changed) needRedraw = true;
@@ -609,10 +575,11 @@ void drawMenu() {
 }
 
 void drawBooksList() {
-    int total = (int)bookFiles.size() + 1; // + built-in sample
+    int books = (int)bookFiles.size() + 1;  // + built-in sample
+    int total = books + 1;                  // + "Back" entry
 
     char header[32];
-    snprintf(header, sizeof(header), "%s %d/%d", txt(T_BOOKS), bookSelection + 1, total);
+    snprintf(header, sizeof(header), "%s (%d)", txt(T_BOOKS), books);
     drawHeader(header);
 
     // Scrolling window of up to 4 entries around the selection
@@ -620,7 +587,9 @@ void drawBooksList() {
     int first = max(0, min(bookSelection - visible + 1, total - visible));
     first = max(0, min(first, bookSelection));
     for (int i = first; i < min(total, first + visible); i++) {
-        std::string name = (i < (int)bookFiles.size()) ? bookTitle(bookFiles[i]) : "Sample (built-in)";
+        std::string name = (i < (int)bookFiles.size()) ? bookTitle(bookFiles[i])
+                         : (i < books) ? std::string("Sample (built-in)")
+                         : std::string("< ") + txt(T_BACK);
         drawItem(23 + (i - first) * 11, name.c_str(), i == bookSelection);
     }
 
@@ -642,9 +611,8 @@ void drawOptions() {
     drawItem(25, line, optionsSelection == 0);
     snprintf(line, sizeof(line), "%s: %s", txt(T_LANG), langCodes[currentLang]);
     drawItem(38, line, optionsSelection == 1);
-
-    oled.setFont(u8g2_font_4x6_tf);
-    oled.drawStr(0, 63, "18: next  19: change  23: back");
+    snprintf(line, sizeof(line), "< %s", txt(T_BACK));
+    drawItem(51, line, optionsSelection == 2);
 }
 
 void drawReading() {
