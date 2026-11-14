@@ -49,12 +49,14 @@ def main():
             encoded_book = encode_book(words, dictionary_sorted)
             out_path = BOOKS_DICT_FOLDER / book.name
             with open(out_path, "w", encoding="utf-8") as out_file:
-                #out_file.write("dictionary = ")
-                #out_file.write(json.dumps(dictionnary, ensure_ascii=False))
-                #out_file.write("\n")
+                out_file.write("dictionary = ")
+                out_file.write(json.dumps(dictionnary, ensure_ascii=False))
+                out_file.write("\n")
+
                 out_file.write("dictionary_sorted = ")
                 out_file.write(json.dumps(dictionary_sorted, ensure_ascii=False))
                 out_file.write("\n")
+
                 out_file.write("book = ")
                 out_file.write(json.dumps(encoded_book))
                 out_file.write("\n")
