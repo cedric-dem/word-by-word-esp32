@@ -76,7 +76,7 @@ Each button goes between its GPIO and **GND** (the internal pull-ups are enabled
 | 15 | — | next chapter |
 | 18 | — | slower (−25 wpm) |
 | 19 | — | faster (+25 wpm) |
-| 13 | — | switch the bottom display: focus → speed → book progress |
+| 13 | — | switch the bottom display: focus → speed → book progress → page progress |
 
 ### software
 
@@ -97,6 +97,9 @@ On these menu screens the choices are in the blue area and the page title is in 
     with the text `WPM : 300wpm` written in negative on it
   - **book progression**: a bar showing the current page out of the number of pages, with the text
     `Page 27/125` written in negative on it. A page is one chapter of the epub (one `<New_Page>` marker).
+  - **page progression**: a bar showing the current word out of the number of words in the current page, with
+    the text `Page words : 2 734 / 12 745` written in negative on it (a smaller font is used when the text is too
+    wide for the screen)
 
 #### reading speed
 
@@ -125,4 +128,4 @@ Space for books: **1.4 MB** (default partition scheme). Very large books (the Bi
 
 - read the optimized `.wof` format, not only `.txt`
 - remember the reading position after a restart
-- progress bars for "page progression" (currents words, in the page),"book progression"(page out of nb of pages), "words progression" (total number of words out of total nb of words in the book), "battery status", "speed", hidden"
+- progress bars for "page progression" (currents words, in the page), "words progression" (total number of words out of total nb of words in the book), "battery status", 

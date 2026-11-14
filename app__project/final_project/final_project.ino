@@ -37,7 +37,7 @@ const int PIN_BTN_PREV_CHAPTER = 14; // Reading: jump to the start of the previo
 const int PIN_BTN_NEXT_CHAPTER = 15; // Reading: jump to the start of the next chapter
 const int PIN_BTN_SLOWER = 18;       // Reading: decrease reading speed (-25 wpm)
 const int PIN_BTN_FASTER = 19;       // Reading: increase reading speed (+25 wpm)
-const int PIN_BTN_DISPLAY = 13;      // Reading: cycle the bottom display (focus / speed / book progress)
+const int PIN_BTN_DISPLAY = 13;      // Reading: cycle the bottom display (focus / speed / book progress / page progress)
 
 const unsigned long DEBOUNCE_MS = 30;
 
@@ -329,7 +329,8 @@ unsigned long lastWordTime = 0;
 const int DISPLAY_FOCUS    = 0;  // Nothing
 const int DISPLAY_SPEED    = 1;  // Speed bar: MIN_WPM = empty, MAX_WPM = full
 const int DISPLAY_PROGRESS = 2;  // Book progress bar: current page / number of pages
-const int DISPLAY_MODE_COUNT = 3;
+const int DISPLAY_PAGE_WORDS = 3; // Page progress bar: current word in the page / words in the page
+const int DISPLAY_MODE_COUNT = 4;
 int displayMode = DISPLAY_FOCUS;
 
 // Index of the chapter ("page") the current word belongs to
@@ -405,7 +406,7 @@ void loop() {
 //             does nothing in the main menu
 // PREV CHAPTER (14) / NEXT CHAPTER (15) : reading only, jump to a chapter start
 // SLOWER (18) / FASTER (19) : reading only, speed -/+ 25 wpm (100 to 500 wpm)
-// DISPLAY (13) : reading only, bottom display: focus -> speed bar -> book progress
+// DISPLAY (13) : reading only, bottom display: focus -> speed -> book progress -> page progress
 
 // Moves a list selection with UP/DOWN (wraps around). Returns true if it moved.
 bool moveSelection(int& sel, int count) {
@@ -687,12 +688,31 @@ void drawBarWithLabel(float fraction, const char* label) {
     oled.drawFrame(0, barY, SCREEN_W, barH);
     oled.drawBox(0, barY, (int)(fraction * SCREEN_W + 0.5f), barH);
 
-    oled.setFont(FONT_SMALL);
+    // Normal font, or smaller ones when the label is too wide for the bar
+    const uint8_t* fonts[] = {FONT_SMALL, u8g2_font_5x7_tf, u8g2_font_4x6_tf};
+    for (const uint8_t* f : fonts) {
+        oled.setFont(f);
+        if (oled.getUTF8Width(label) <= SCREEN_W - 4) break;
+    }
     oled.setFontMode(1);                        // Transparent background
     oled.setDrawColor(2);                       // XOR = negative of the bar
-    int x = (SCREEN_W - oled.getUTF8Width(label)) / 2;
-    oled.drawUTF8(x, barY + (barH + 7) / 2, label);   // 7 px = cap height of the font
+    int x = max(0, (SCREEN_W - oled.getUTF8Width(label)) / 2);
+    int capH = oled.getAscent();
+    oled.drawUTF8(x, barY + (barH + capH) / 2, label);  // Vertically centred
     oled.setDrawColor(1);
+}
+
+// "12745" -> "12 745" (space as thousands separator)
+void formatThousands(int n, char* out, size_t size) {
+    char digits[16];
+    snprintf(digits, sizeof(digits), "%d", n);
+    int len = strlen(digits);
+    size_t o = 0;
+    for (int i = 0; i < len && o + 1 < size; i++) {
+        if (i > 0 && (len - i) % 3 == 0 && o + 2 < size) out[o++] = ' ';
+        out[o++] = digits[i];
+    }
+    out[o] = '\0';
 }
 
 void drawReading() {
@@ -700,8 +720,19 @@ void drawReading() {
     if (total == 0) return;
 
     // Bottom (yellow) part, depending on the display mode
-    char label[32];
-    if (displayMode == DISPLAY_SPEED) {
+    char label[48];
+    if (displayMode == DISPLAY_PAGE_WORDS) {
+        int c = currentChapter();
+        int start = chapterStarts[c];
+        int end = (c + 1 < (int)chapterStarts.size()) ? chapterStarts[c + 1] : total;
+        int wordInPage = currentWordIndex - start + 1;
+        int pageWords = max(1, end - start);
+        char a[16], b[16];
+        formatThousands(wordInPage, a, sizeof(a));
+        formatThousands(pageWords, b, sizeof(b));
+        snprintf(label, sizeof(label), "Page words : %s / %s", a, b);
+        drawBarWithLabel((float)wordInPage / pageWords, label);
+    } else if (displayMode == DISPLAY_SPEED) {
         int wpm = readingWPM;
         snprintf(label, sizeof(label), "WPM : %dwpm", wpm);
         drawBarWithLabel((float)(wpm - MIN_WPM) / (MAX_WPM - MIN_WPM), label);
